@@ -1,0 +1,1286 @@
+clc
+clear
+close all
+
+i=5; %i=product
+j=5; % j=supplier
+
+% ProcureCost = randi([5,10],j,i)
+% OrdCost=randi([3,8],1,j)
+% TransCost =randi([1,15],1,j)
+% distance = randi([1,1000],1,j)
+% CarbonCost =randi([1,5],1,j)
+% DelayPeriod =randi([1,10],1,j)
+% DelayCost =randi([5,10],1,j)
+
+
+ProcureCost = [5     6     7     7     7
+     7     5    10     5     5
+     8     8    10     5     9
+     6    10     9     5     8
+    10     8     5     9     6];
+
+price = [10000 20000 15000 22000 11000];
+
+OrdCost = [4     8     7     4     8];
+TransCost = [10     5     9     3     3];
+distance = [773   437   626   996     159];
+CarbonCost = [5     4     5     2     3];
+WIC = [3 2 4 1 5]; % warehouse inventory cost
+TIC =2*WIC; %transport inventory cost
+PenaltyCost = 20000; % penalty cost per day
+alpha=0.01;
+Budget = 2000000*i;
+Ccap = 20000*i*max(distance);
+OT = 0; %OT = order time
+
+Demand = [2000 2500 1500 1000 2200];
+WarehouseCap = [2500 2000 3500 2200 1500];
+
+LeadTime = [2 3 1 4 3]; 
+Deadline = max(LeadTime); %deadline for delivering items to the customer
+DelayProb = [0.11 0.05 0.20 0.09 0.17];
+DelayTime = [1 2 1 3 2];
+
+save data
+
+%fitness= ProcureCost*Demand + OrdCost*Demand + TransCost*distance*Demand
+%+ CarbonCost*distance*Demand + DelayPeriod*DelayCost*Demand
+
+%algorithm's parameter setting
+data=load('data.mat');
+
+popsize = 100;
+maxiter=5000/popsize;
+
+pc=0.7; %pc=probability of crossover
+ncross=round(popsize*pc); % ncross = number of crossover
+
+pm=0.05;  %pm=probability of mutation
+nmut=round(popsize*pm); % nmut = number of mutation
+
+pi=1; %pi=probability of immunization
+nimmune=round(popsize*pi); % nmut = number of immunization
+
+
+emp.s=[]; %s = solution or selected suppliers
+emp.TSP=[]; %Total selling price
+emp.TOC=[]; %Total ordering cost
+emp.TPC=[]; %TPC = total procurement cost
+emp.TTC=[]; %Total transportation cost
+emp.TCC=[]; %TCC = tatal carbon cost
+emp.TWIC=[]; %Total warehouse inventory cost
+emp.TTIC=[]; %Total transport inventory cost
+emp.TPeC=[]; %Total penalty cost for missing deadline fo delay in delivery
+emp.fit=[]; %fit = fitness
+
+pop=repmat(emp,popsize,1); %pop= population
+
+tic
+
+
+for w = 1:popsize
+  
+    pop(w).s = randi([1,j],1,j);
+    pop(w)=fitness_Supplier_Selection(pop(w),data);
+    
+end
+
+% [value,index]=max([pop.fit]);
+% gpop=pop(index); %gpop=great population= best population
+
+[~,index]=sort([pop.fit],'descend');
+
+pop=pop(index);
+best_pop = pop(1);  %best individual of the population
+worst_pop=pop(popsize); %worst individual of the population
+
+
+
+for iter=1:maxiter
+    
+    %Genetic algorithm
+    
+    crosspop=repmat(emp,ncross,1);
+    
+    for n=1:2:ncross
+        random_sample = randperm(popsize,3); % selection
+        
+        fitness_matrix_of_random_sample=[pop(random_sample(1)).fit; pop(random_sample(2)).fit; pop(random_sample(3)).fit];
+        
+        [~,I]=mink(fitness_matrix_of_random_sample, 2); % I is an index that returns the two most minimum value from fitness_matrix
+        
+        if ismember(I,[1 2])
+            I=[random_sample(1); random_sample(2)];
+        end
+        
+        if ismember(I,[2 3])
+            I=[random_sample(2); random_sample(3)];
+        end
+        
+        if ismember(I,[3 1])
+            I=[random_sample(3); random_sample(1)];
+        end
+        
+        
+        p1=pop(I(1)).s; %p1= parent 1
+        p2=pop(I(2)).s; %p2= parent 2
+        
+        j=randi([1 i-1]);
+        
+        o1=[p1(1:j) p2(j+1:end)]; % o1 = child 1
+        o2=[p2(1:j) p1(j+1:end)]; % o1 = child 1
+        
+        crosspop(n).s=o1;
+        crosspop(n)=fitness_Supplier_Selection(crosspop(n),data);
+        
+        
+        if rand<pm
+            mutpop=repmat(emp,1,1);
+            s=crosspop(n).s;
+            mutpop(1)=crosspop(n);
+            
+            j1=randi([1 i-1]);
+            j2=randi([j1+1 i]);
+            
+            nj1=s(j1);
+            nj2=s(j2);
+            
+            s(j1)=nj2;
+            s(j2)=nj1;
+            
+            mutpop(1).s=s;
+            mutpop(1)=fitness_Supplier_Selection(mutpop(1),data);
+            
+           
+            %update population
+            if mutpop.fit < pop(popsize).fit
+                pop(popsize)=mutpop;
+            end
+        end
+        
+        % update population
+        
+        if crosspop(n).fit < pop(popsize).fit
+            pop(popsize)=crosspop(n);
+        end
+        
+        
+        crosspop(n+1).s=o2;
+        crosspop(n+1)=fitness_Supplier_Selection(crosspop(n+1),data);
+                
+        
+        if rand<pm
+            s=crosspop(n+1).s;
+            mutpop(1)=crosspop(n+1);
+            
+            j1=randi([1 i-1]);
+            j2=randi([j1+1 i]);
+            
+            nj1=s(j1);
+            nj2=s(j2);
+            
+            s(j1)=nj2;
+            s(j2)=nj1;
+            
+            mutpop(1).s=s;
+            mutpop(1)=fitness_Supplier_Selection(mutpop(1),data);
+                        
+        end
+        
+        
+        
+        % update population
+        if crosspop(n+1).fit < pop(popsize).fit
+            pop(popsize)=crosspop(n+1);
+        end
+        
+       % Immune Algorithm
+        for w=1:popsize
+            
+            if rand <pi
+                s=pop(w).s;
+                immunepop=repmat(emp,1,1);
+                
+                RandomNo = sort(randi([2,i-1],1,2));
+                immune_s = [s(1:RandomNo(1)-1) fliplr(s(RandomNo(1):RandomNo(2))) s(RandomNo(2)+1:i)];
+                immunepop(1).s = immune_s;
+                immunepop(1)=fitness_Supplier_Selection(immunepop(1),data);
+                                
+                if immunepop(1).fit < pop(popsize).fit
+                    pop(popsize) = immunepop(1);
+                end
+                
+            end
+            
+        end
+        
+    end
+end
+
+[~,index]=sort([pop.fit],'descend');
+pop=pop(index);
+best_pop = pop(1)  %best individual of the population
+
+toc
+
+
+clc
+clear
+close all
+
+i=10; %i=product
+j=10; % j=supplier
+
+
+ProcureCost = [7	9	10	9	8	5	5	5	7	7
+5	6	9	5	8	10	5	7	7	10
+10	10	9	6	7	8	7	7	5	10
+8	8	8	8	8	7	5	5	10	9
+8	6	6	7	5	6	10	10	6	10
+10	9	6	10	9	10	8	7	10	10
+5	7	10	7	6	9	8	10	7	9
+10	7	7	8	6	7	7	9	7	8
+7	5	5	9	7	7	6	6	10	8
+8	8	5	8	5	8	6	5	6	9];
+
+price = [20217       10478       14480       28454       22954       26091       33251       31330       18184       23098];
+       
+OrdCost= [3     4     6     4     4     8     7     7     7     5];
+
+TransCost =[1    11     8    12     6     7     8     6     8    11];
+
+distance = [942   349   394   715   343   268   847    91   702   956];
+
+CarbonCost = [2     5     3     3     1     1     5     3     1     5];
+
+DelayPeriod = [1     7     5     6     1     6     3     5    10     4];
+
+DelayCost = [6     9     8     7     8     8     6     9     8     9];
+
+
+Budget = 2000000*i;
+Ccap = 200000*i*max(distance);
+OT = 0; %OT = order time
+WIC = [2     2     5     3     4     5     2     5     2     1];
+TIC =2*WIC; %transport inventory cost
+PenaltyCost = 20000; % penalty cost per day
+alpha=0.01;
+
+Demand = [43738       11291       28871       23176       25408       46116       31819       46318       27501       40279];
+WarehouseCap = [1529        1988        1754        1588        1357        1699        1012        1565        1535        2231];
+LeadTime = [1     1     3     2     1     1     2     1     3     2];
+Deadline = max(LeadTime); %deadline for delivering items to the customer
+DelayProb = [0.0437    0.1082    0.1839    0.0669    0.1142    0.1609    0.0126    0.1745    0.0313    0.1458];
+DelayTime = [1     1     4     3     1     1     2     3     1     1];
+
+save data
+
+%fitness= ProcureCost*Demand + OrdCost*Demand + TransCost*distance*Demand
+%+ CarbonCost*distance*Demand + DelayPeriod*DelayCost*Demand
+
+%algorithm's parameter setting
+data=load('data.mat');
+
+popsize = 100;
+maxiter=5000/popsize;
+
+pc=0.7; %pc=probability of crossover
+ncross=round(popsize*pc); % ncross = number of crossover
+
+pm=0.05;  %pm=probability of mutation
+nmut=round(popsize*pm); % nmut = number of mutation
+
+pi=1; %pi=probability of immunization
+nimmune=round(popsize*pi); % nmut = number of immunization
+
+
+emp.s=[]; %s = solution or selected suppliers
+emp.TSP=[]; %Total selling price
+emp.TOC=[]; %Total ordering cost
+emp.TPC=[]; %TPC = total procurement cost
+emp.TTC=[]; %Total transportation cost
+emp.TCC=[]; %TCC = tatal carbon cost
+emp.TWIC=[]; %Total warehouse inventory cost
+emp.TTIC=[]; %Total transport inventory cost
+emp.TPeC=[]; %Total penalty cost for missing deadline fo delay in delivery
+emp.fit=[]; %fit = fitness
+
+pop=repmat(emp,popsize,1); %pop= population
+
+tic
+
+
+for w = 1:popsize
+  
+    pop(w).s = randi([1,j],1,j);
+    pop(w)=fitness_Supplier_Selection(pop(w),data);
+    
+end
+
+% [value,index]=max([pop.fit]);
+% gpop=pop(index); %gpop=great population= best population
+
+[~,index]=sort([pop.fit],'descend');
+
+pop=pop(index);
+best_pop = pop(1);  %best individual of the population
+worst_pop=pop(popsize); %worst individual of the population
+
+
+
+for iter=1:maxiter
+    
+    %Genetic algorithm
+    
+    crosspop=repmat(emp,ncross,1);
+    
+    for n=1:2:ncross
+        random_sample = randperm(popsize,3); % selection
+        
+        fitness_matrix_of_random_sample=[pop(random_sample(1)).fit; pop(random_sample(2)).fit; pop(random_sample(3)).fit];
+        
+        [~,I]=mink(fitness_matrix_of_random_sample, 2); % I is an index that returns the two most minimum value from fitness_matrix
+        
+        if ismember(I,[1 2])
+            I=[random_sample(1); random_sample(2)];
+        end
+        
+        if ismember(I,[2 3])
+            I=[random_sample(2); random_sample(3)];
+        end
+        
+        if ismember(I,[3 1])
+            I=[random_sample(3); random_sample(1)];
+        end
+        
+        
+        p1=pop(I(1)).s; %p1= parent 1
+        p2=pop(I(2)).s; %p2= parent 2
+        
+        j=randi([1 i-1]);
+        
+        o1=[p1(1:j) p2(j+1:end)]; % o1 = child 1
+        o2=[p2(1:j) p1(j+1:end)]; % o1 = child 1
+        
+        crosspop(n).s=o1;
+        crosspop(n)=fitness_Supplier_Selection(crosspop(n),data);
+        
+        
+        if rand<pm
+            mutpop=repmat(emp,1,1);
+            s=crosspop(n).s;
+            mutpop(1)=crosspop(n);
+            
+            j1=randi([1 i-1]);
+            j2=randi([j1+1 i]);
+            
+            nj1=s(j1);
+            nj2=s(j2);
+            
+            s(j1)=nj2;
+            s(j2)=nj1;
+            
+            mutpop(1).s=s;
+            mutpop(1)=fitness_Supplier_Selection(mutpop(1),data);
+            
+           
+            %update population
+            if mutpop.fit < pop(popsize).fit
+                pop(popsize)=mutpop;
+            end
+        end
+        
+        % update population
+        
+        if crosspop(n).fit < pop(popsize).fit
+            pop(popsize)=crosspop(n);
+        end
+        
+        
+        crosspop(n+1).s=o2;
+        crosspop(n+1)=fitness_Supplier_Selection(crosspop(n+1),data);
+                
+        
+        if rand<pm
+            s=crosspop(n+1).s;
+            mutpop(1)=crosspop(n+1);
+            
+            j1=randi([1 i-1]);
+            j2=randi([j1+1 i]);
+            
+            nj1=s(j1);
+            nj2=s(j2);
+            
+            s(j1)=nj2;
+            s(j2)=nj1;
+            
+            mutpop(1).s=s;
+            mutpop(1)=fitness_Supplier_Selection(mutpop(1),data);
+                        
+        end
+        
+        
+        
+        % update population
+        if crosspop(n+1).fit < pop(popsize).fit
+            pop(popsize)=crosspop(n+1);
+        end
+        
+       % Immune Algorithm
+        for w=1:popsize
+            
+            if rand <pi
+                s=pop(w).s;
+                immunepop=repmat(emp,1,1);
+                
+                RandomNo = sort(randi([2,i-1],1,2));
+                immune_s = [s(1:RandomNo(1)-1) fliplr(s(RandomNo(1):RandomNo(2))) s(RandomNo(2)+1:i)];
+                immunepop(1).s = immune_s;
+                immunepop(1)=fitness_Supplier_Selection(immunepop(1),data);
+                                
+                if immunepop(1).fit < pop(popsize).fit
+                    pop(popsize) = immunepop(1);
+                end
+                
+            end
+            
+        end
+        
+    end
+end
+
+[~,index]=sort([pop.fit],'descend');
+pop=pop(index);
+best_pop = pop(1)  %best individual of the population
+
+toc
+
+
+clc
+clear
+close all
+
+i=20; %i=product
+j=20; % j=supplier
+ 
+
+ProcureCost = [5	9	8	6	6	8	8	7	5	7	7	5	10	8	7	10	10	8	6	5
+9	9	7	10	9	6	5	8	10	6	8	6	10	8	8	7	5	8	7	7
+8	7	5	9	6	7	8	10	10	5	8	7	7	7	8	9	10	8	8	8
+10	7	8	8	8	9	6	8	7	6	6	8	6	5	8	7	10	5	9	6
+8	9	6	10	9	9	10	9	6	10	10	7	5	8	8	6	10	7	6	8
+6	7	8	5	10	10	5	10	8	9	9	8	7	7	5	9	7	7	5	9
+9	10	9	6	8	8	5	6	8	7	7	5	9	5	7	5	10	10	9	6
+10	10	10	7	9	8	9	7	9	10	7	8	7	5	6	8	7	7	5	10
+6	6	6	7	10	6	5	7	8	7	6	8	10	9	9	7	10	6	9	9
+8	9	5	9	5	5	10	9	7	6	6	6	5	9	9	8	9	8	5	9
+8	5	9	7	5	8	7	7	7	5	7	7	8	10	9	9	7	8	9	5
+8	5	8	8	9	7	7	8	6	7	6	5	5	9	7	7	7	9	5	9
+6	7	7	6	9	9	7	7	7	5	6	6	8	8	10	9	10	7	10	6
+9	7	9	7	7	8	10	5	9	6	10	5	6	10	9	6	5	7	8	7
+6	5	6	7	10	5	7	6	6	7	10	9	6	6	9	7	8	9	8	9
+8	5	10	9	8	10	6	5	9	8	5	5	8	6	8	7	7	10	5	7
+7	7	10	8	7	9	8	10	9	8	7	10	7	6	9	8	6	7	6	8
+10	9	5	7	6	9	8	10	8	6	7	10	5	7	8	7	10	10	7	8
+9	10	8	5	10	7	10	5	8	8	5	8	5	10	9	9	6	5	6	5
+6	8	5	8	8	7	10	7	7	8	9	6	5	10	9	5	5	8	8	6];
+
+price = [24970	11260	48016	29285	23629	16257	45281	36409	17033	46977	49607	34285	45871	19468	41523	47503	19180	20624	13268	42605];
+
+OrdCost= [4     7     4     4     4     8     7     8     7     8     4     7     4     4     7     6     4     3     8     5];
+
+TransCost =[8     4    13     3    11    14     9    14     7     9    12     4     9     3     6    13     8     1     6     9];
+
+distance = [700   873   273   669   974   648   620   617   780   615   626   502   650   984    70   661   213   255   533   153];
+
+CarbonCost = [4     4     2     2     2     5     3     4     4     3     5     1     2     2     1     3     2     4     2     1];
+
+DelayPeriod = [8     4     7     5     7     9     7     3     9     7     3     8     1     3     6     6     7     6     2     4];
+
+DelayCost = [10     9     7     7     9     5     8     6     6     6     6     8     7    10     9     8     7    10     7     6];
+
+Budget = 2000000*i;
+Ccap = 200000*i*max(distance);
+OT = 0; %OT = order time
+WIC = [2     4     1     2     4     1     2     5     2     1     4     3     5     4     3     3     5     4     1     4];
+TIC =2*WIC; %transport inventory cost
+PenaltyCost = 20000; % penalty cost per day
+alpha=0.01;
+
+Demand = [46624	38399	44264	40938	38220	17863	18857	35628	13514	18517	37702	47716	47491	45636	25130	32630	43398	37624	12859	23767];
+WarehouseCap = [2352	2070	1085	1924	1854	2204	1074	1840	1335	2165	2074	1639	1630	1092	1818	1101	1277	1701	1143	2126];
+LeadTime = [1     5     4     4     2     1     5     3     1     5     5     4     4     2     1     4     1     2     3     1];
+Deadline = max(LeadTime); %deadline for delivering items to the customer
+DelayProb = [0.185898592508575	0.107462709068139	0.148293794365000	0.136837447994102	0.0631185929621984	0.102538577977080	0.0355171832159576	0.0812995466535328	0.0843529588101379	0.172711399366650	0.109464588370979	0.0263467910587816	0.181895206179943	0.143371854437060	0.0380976025451648	0.0662007750120468	0.161251504890120	0.0835297853260165	0.0620371492028451	0.111566551107360];
+DelayTime = [2     4     2     2     5     4     5     5     3     1     3     1     4     2     5     3     5     1     3     3];
+
+save data
+
+%fitness= ProcureCost*Demand + OrdCost*Demand + TransCost*distance*Demand
+%+ CarbonCost*distance*Demand + DelayPeriod*DelayCost*Demand
+
+%algorithm's parameter setting
+data=load('data.mat');
+
+popsize = 100;
+maxiter=5000/popsize;
+
+pc=0.7; %pc=probability of crossover
+ncross=round(popsize*pc); % ncross = number of crossover
+
+pm=0.05;  %pm=probability of mutation
+nmut=round(popsize*pm); % nmut = number of mutation
+
+pi=1; %pi=probability of immunization
+nimmune=round(popsize*pi); % nmut = number of immunization
+
+
+emp.s=[]; %s = solution or selected suppliers
+emp.TSP=[]; %Total selling price
+emp.TOC=[]; %Total ordering cost
+emp.TPC=[]; %TPC = total procurement cost
+emp.TTC=[]; %Total transportation cost
+emp.TCC=[]; %TCC = tatal carbon cost
+emp.TWIC=[]; %Total warehouse inventory cost
+emp.TTIC=[]; %Total transport inventory cost
+emp.TPeC=[]; %Total penalty cost for missing deadline fo delay in delivery
+emp.fit=[]; %fit = fitness
+
+pop=repmat(emp,popsize,1); %pop= population
+
+tic
+
+
+for w = 1:popsize
+  
+    pop(w).s = randi([1,j],1,j);
+    pop(w)=fitness_Supplier_Selection(pop(w),data);
+    
+end
+
+% [value,index]=max([pop.fit]);
+% gpop=pop(index); %gpop=great population= best population
+
+[~,index]=sort([pop.fit],'descend');
+
+pop=pop(index);
+best_pop = pop(1);  %best individual of the population
+worst_pop=pop(popsize); %worst individual of the population
+
+
+
+for iter=1:maxiter
+    
+    %Genetic algorithm
+    
+    crosspop=repmat(emp,ncross,1);
+    
+    for n=1:2:ncross
+        random_sample = randperm(popsize,3); % selection
+        
+        fitness_matrix_of_random_sample=[pop(random_sample(1)).fit; pop(random_sample(2)).fit; pop(random_sample(3)).fit];
+        
+        [~,I]=mink(fitness_matrix_of_random_sample, 2); % I is an index that returns the two most minimum value from fitness_matrix
+        
+        if ismember(I,[1 2])
+            I=[random_sample(1); random_sample(2)];
+        end
+        
+        if ismember(I,[2 3])
+            I=[random_sample(2); random_sample(3)];
+        end
+        
+        if ismember(I,[3 1])
+            I=[random_sample(3); random_sample(1)];
+        end
+        
+        
+        p1=pop(I(1)).s; %p1= parent 1
+        p2=pop(I(2)).s; %p2= parent 2
+        
+        j=randi([1 i-1]);
+        
+        o1=[p1(1:j) p2(j+1:end)]; % o1 = child 1
+        o2=[p2(1:j) p1(j+1:end)]; % o1 = child 1
+        
+        crosspop(n).s=o1;
+        crosspop(n)=fitness_Supplier_Selection(crosspop(n),data);
+        
+        
+        if rand<pm
+            mutpop=repmat(emp,1,1);
+            s=crosspop(n).s;
+            mutpop(1)=crosspop(n);
+            
+            j1=randi([1 i-1]);
+            j2=randi([j1+1 i]);
+            
+            nj1=s(j1);
+            nj2=s(j2);
+            
+            s(j1)=nj2;
+            s(j2)=nj1;
+            
+            mutpop(1).s=s;
+            mutpop(1)=fitness_Supplier_Selection(mutpop(1),data);
+            
+           
+            %update population
+            if mutpop.fit < pop(popsize).fit
+                pop(popsize)=mutpop;
+            end
+        end
+        
+        % update population
+        
+        if crosspop(n).fit < pop(popsize).fit
+            pop(popsize)=crosspop(n);
+        end
+        
+        
+        crosspop(n+1).s=o2;
+        crosspop(n+1)=fitness_Supplier_Selection(crosspop(n+1),data);
+                
+        
+        if rand<pm
+            s=crosspop(n+1).s;
+            mutpop(1)=crosspop(n+1);
+            
+            j1=randi([1 i-1]);
+            j2=randi([j1+1 i]);
+            
+            nj1=s(j1);
+            nj2=s(j2);
+            
+            s(j1)=nj2;
+            s(j2)=nj1;
+            
+            mutpop(1).s=s;
+            mutpop(1)=fitness_Supplier_Selection(mutpop(1),data);
+                        
+        end
+        
+        
+        
+        % update population
+        if crosspop(n+1).fit < pop(popsize).fit
+            pop(popsize)=crosspop(n+1);
+        end
+        
+       % Immune Algorithm
+        for w=1:popsize
+            
+            if rand <pi
+                s=pop(w).s;
+                immunepop=repmat(emp,1,1);
+                
+                RandomNo = sort(randi([2,i-1],1,2));
+                immune_s = [s(1:RandomNo(1)-1) fliplr(s(RandomNo(1):RandomNo(2))) s(RandomNo(2)+1:i)];
+                immunepop(1).s = immune_s;
+                immunepop(1)=fitness_Supplier_Selection(immunepop(1),data);
+                                
+                if immunepop(1).fit < pop(popsize).fit
+                    pop(popsize) = immunepop(1);
+                end
+                
+            end
+            
+        end
+        
+    end
+end
+
+[~,index]=sort([pop.fit],'descend');
+pop=pop(index);
+best_pop = pop(1)  %best individual of the population
+
+toc
+
+
+clc
+clear
+close all
+
+i=50; %i=product
+j=50; % j=supplier
+
+ProcureCost = [9	6	9	10	7	10	9	10	10	10	9	5	7	7	5	6	8	6	7	8	10	9	8	9	7	7	5	8	8	7	8	9	9	6	8	8	5	8	7	7	9	10	6	5	8	8	5	6	9	9
+7	5	8	6	8	5	6	9	6	10	5	10	10	6	9	6	8	6	5	7	8	6	10	8	7	6	7	8	6	8	5	7	6	6	10	5	5	7	5	8	6	8	5	5	9	9	6	8	10	6
+9	8	9	5	6	6	5	10	7	5	6	8	7	9	8	7	6	6	9	9	10	9	9	9	7	6	7	9	10	6	7	8	9	10	10	10	8	9	7	6	9	8	6	9	8	7	9	5	7	6
+10	8	10	10	7	5	7	8	6	6	7	8	5	10	7	6	10	5	5	5	9	10	7	9	7	6	5	5	5	8	5	10	9	10	5	9	5	5	5	10	10	9	8	7	9	9	7	5	5	9
+8	5	10	7	5	5	10	9	10	8	5	7	9	5	5	9	9	7	5	9	6	8	10	8	10	8	7	5	6	6	10	7	6	8	7	7	10	7	9	6	5	8	8	9	7	10	7	6	10	8
+8	8	5	6	8	6	7	8	5	8	9	8	10	6	10	8	8	6	8	6	5	6	9	9	8	8	10	6	8	7	8	8	10	6	10	7	7	7	10	10	7	8	5	6	10	7	6	10	9	5
+7	6	7	9	10	7	8	7	5	10	7	7	10	5	9	10	6	9	8	7	6	10	10	7	7	10	9	10	7	10	7	5	7	7	5	8	7	6	8	6	6	6	8	6	8	9	10	8	8	5
+6	6	5	5	7	5	7	5	8	8	5	10	10	8	8	9	10	7	9	9	7	10	10	9	9	9	10	9	8	9	9	10	8	10	7	9	6	5	10	10	7	10	6	7	9	7	7	8	5	10
+5	5	5	10	5	7	10	8	6	6	8	5	7	6	6	7	8	6	9	9	10	5	5	6	10	9	5	5	8	6	5	10	10	10	5	5	5	9	9	5	6	8	7	7	6	8	10	5	6	5
+6	10	9	10	6	9	9	9	8	9	10	10	5	9	9	7	9	8	9	9	9	7	8	10	9	7	10	10	8	10	9	6	10	9	10	8	5	9	5	10	5	6	6	6	10	9	7	5	6	7
+7	5	6	9	7	5	5	5	8	10	8	10	6	5	7	9	5	7	9	6	9	8	7	6	10	7	10	7	7	7	10	5	5	8	9	10	10	7	8	6	10	10	5	9	9	5	8	9	6	9
+5	9	8	8	8	6	6	5	6	10	6	8	5	5	8	9	6	8	6	6	7	6	9	7	9	5	5	9	6	10	7	8	9	9	8	10	7	6	9	8	10	7	7	7	7	8	10	10	8	5
+9	10	5	10	7	9	8	8	9	10	6	6	10	8	5	5	7	5	10	10	7	6	9	5	8	5	6	8	8	8	9	5	5	9	8	8	6	7	6	6	8	6	9	8	6	7	5	9	7	9
+10	9	10	6	9	5	6	10	9	10	7	9	9	5	9	10	6	5	5	5	7	5	7	8	10	7	9	10	5	8	8	6	7	7	9	9	7	10	8	7	8	7	6	10	8	6	5	10	10	10
+9	6	6	9	7	6	9	7	9	6	10	8	6	8	9	8	9	9	7	5	6	9	8	7	9	9	7	10	6	8	6	5	7	7	10	10	9	7	6	6	7	5	8	9	5	9	6	10	7	9
+6	10	6	6	6	7	7	6	10	8	6	5	8	10	6	5	6	6	8	9	5	10	7	7	10	5	10	9	5	7	8	9	6	10	9	7	7	5	10	9	5	5	8	8	9	10	8	7	9	8
+6	7	7	7	10	5	9	8	9	5	8	10	5	7	10	5	8	9	6	6	9	7	7	5	6	6	8	6	8	9	5	5	6	6	8	10	10	10	5	5	7	5	9	10	5	9	8	5	6	10
+5	9	8	5	10	8	7	6	6	7	7	5	7	10	5	5	9	6	8	6	5	8	10	10	10	5	10	5	9	5	5	5	9	8	6	8	10	9	9	8	8	8	7	5	9	7	6	9	6	8
+10	10	8	9	6	10	6	7	6	6	8	6	5	5	5	7	9	10	8	8	9	9	5	10	5	7	7	7	8	8	10	8	5	6	8	10	8	7	6	7	10	8	8	8	5	6	7	10	9	8
+8	5	7	5	6	5	8	9	9	8	5	10	9	5	9	9	8	6	7	6	10	10	7	8	7	10	7	7	10	7	6	10	7	7	7	10	7	9	8	9	5	8	8	5	5	6	6	5	6	8
+5	6	5	8	6	8	10	9	9	9	9	6	6	6	8	5	10	6	6	7	9	6	9	8	7	9	9	6	9	6	8	7	6	8	8	6	10	6	7	9	9	5	5	9	5	9	5	9	6	10
+5	9	6	7	5	10	7	8	8	7	7	5	10	8	7	8	7	7	5	7	7	8	8	7	5	6	9	5	5	8	6	5	5	10	5	8	10	6	9	10	9	10	5	6	7	7	7	9	7	6
+5	7	7	9	8	5	5	6	5	5	10	6	9	5	10	6	8	7	5	6	10	9	6	9	5	6	10	9	9	8	7	7	8	9	10	7	8	6	10	9	6	7	5	6	10	8	5	9	9	8
+6	5	8	8	5	10	8	10	8	5	9	7	8	9	9	8	5	6	6	5	5	8	5	8	10	6	9	6	7	8	6	8	10	10	7	7	10	8	6	6	7	6	8	8	8	5	6	7	6	9
+10	8	7	6	8	10	9	9	8	5	5	6	10	8	10	9	7	5	7	5	10	8	5	6	8	7	6	5	9	8	10	5	9	7	8	9	10	5	8	8	10	8	10	7	6	7	6	7	10	10
+10	7	8	7	9	5	10	6	5	9	10	10	9	6	5	10	5	7	9	10	6	6	7	7	10	5	8	7	8	5	5	7	5	10	7	6	6	7	10	6	10	9	9	8	6	5	10	7	10	7
+9	7	8	9	9	5	9	5	10	8	6	5	10	5	5	6	6	10	8	9	7	5	6	7	10	5	5	7	10	8	10	8	6	5	7	6	9	9	8	9	5	10	9	8	8	5	9	6	7	5
+10	10	6	10	8	10	10	10	8	8	5	7	8	6	9	10	10	9	7	10	7	10	5	5	8	5	9	6	8	9	5	5	9	5	7	9	9	5	8	10	7	6	10	5	6	5	6	10	5	7
+5	8	10	7	7	7	7	6	9	6	7	9	5	9	10	5	8	7	7	5	6	5	5	6	10	5	6	6	9	10	7	7	6	8	9	8	7	7	6	10	9	9	8	5	9	6	9	8	8	6
+5	10	8	9	9	10	5	10	5	8	6	10	7	7	9	6	6	5	8	6	10	7	9	6	5	8	8	10	6	8	10	10	8	7	7	6	5	9	8	7	6	5	8	9	8	6	9	9	7	6
+5	5	8	7	10	6	10	10	9	8	6	5	9	9	10	5	8	8	5	10	6	9	10	7	7	10	10	9	10	7	8	6	5	9	7	5	10	10	8	5	6	6	5	6	8	9	6	7	5	7
+6	10	10	6	7	6	8	6	8	10	6	8	8	10	9	9	9	7	8	6	7	6	5	6	9	9	9	8	9	7	9	6	10	8	5	8	10	8	7	5	10	10	8	6	6	8	10	5	6	10
+7	8	6	9	10	9	10	5	10	9	9	10	6	6	9	9	10	6	6	9	9	5	8	8	8	7	10	10	10	10	5	9	8	7	10	10	10	7	5	10	6	5	10	5	9	10	5	9	7	7
+6	7	5	5	10	10	9	9	10	6	10	8	10	8	8	8	8	6	6	7	10	8	6	8	7	8	10	5	7	9	7	8	9	8	9	8	10	9	6	9	8	9	6	6	10	5	8	6	9	9
+7	6	10	7	7	6	8	5	7	10	9	9	5	5	8	8	10	7	7	6	10	5	5	10	7	10	8	6	7	8	9	5	7	10	7	9	8	6	8	6	7	5	8	8	9	7	9	8	10	6
+10	5	5	10	6	7	7	5	8	5	10	5	8	5	6	7	5	9	6	7	6	6	6	8	8	8	8	10	8	7	8	8	10	6	10	5	6	9	7	10	7	9	7	10	5	5	7	10	6	5
+9	9	7	9	5	8	10	10	9	7	10	8	5	5	7	6	9	7	5	6	6	8	7	9	8	10	8	8	5	8	9	6	7	6	8	10	8	6	8	9	10	10	5	8	5	5	6	10	5	7
+10	10	8	10	5	7	5	7	9	10	5	7	5	5	5	10	9	10	8	5	5	10	9	8	5	5	6	10	8	5	8	5	5	9	7	10	8	6	8	8	10	10	9	7	10	7	9	7	10	7
+10	8	6	7	8	7	6	5	7	10	10	9	7	6	6	6	8	10	7	10	5	10	8	9	6	6	9	5	9	6	10	9	9	8	8	10	7	10	6	5	10	10	10	7	5	9	5	9	7	5
+7	10	5	6	9	8	9	5	7	5	8	9	6	7	8	7	5	9	5	8	6	10	7	8	6	9	8	7	6	8	6	9	10	7	8	6	7	6	7	8	7	10	8	5	8	10	9	9	7	6
+9	10	5	6	6	9	5	8	6	5	8	10	10	10	5	5	8	9	8	10	5	5	7	5	5	5	8	8	7	7	8	9	6	7	10	5	6	8	6	7	9	9	6	10	7	6	8	8	10	8
+6	7	7	7	5	9	6	9	8	7	7	9	10	8	8	9	8	5	6	10	5	6	7	10	5	5	8	8	10	7	6	10	6	9	10	8	7	10	9	9	7	5	10	7	10	8	7	7	5	10
+10	6	10	6	9	10	7	7	8	9	5	8	7	5	10	10	7	6	6	8	6	10	7	8	7	10	10	8	7	7	9	10	5	10	6	9	10	9	7	5	6	7	9	8	5	8	6	9	10	6
+7	8	9	10	6	9	10	6	7	8	6	9	9	6	10	6	6	7	9	6	9	7	7	6	7	10	5	8	9	6	7	10	7	7	9	6	5	5	9	5	8	7	7	8	6	5	7	9	6	5
+8	5	10	7	8	7	8	6	5	7	5	8	9	10	10	7	10	10	9	6	9	5	8	10	10	9	5	6	10	5	6	7	9	6	8	9	6	10	9	9	8	5	8	8	5	8	9	5	10	10
+7	5	6	6	5	8	5	7	6	6	9	5	10	9	6	9	9	5	7	8	10	9	9	8	7	5	8	9	5	6	6	10	5	9	9	9	6	10	8	5	10	8	8	6	5	5	8	5	7	5
+9	5	5	5	6	8	10	6	9	6	10	8	9	6	9	6	6	9	9	5	5	8	7	8	8	7	9	6	10	10	5	8	10	9	6	7	7	5	8	5	6	6	8	6	7	9	8	7	8	10
+8	7	10	8	8	10	7	6	10	7	10	7	8	6	6	7	5	6	8	6	10	5	10	8	8	9	6	8	10	7	5	7	10	9	8	10	10	6	10	8	7	7	10	8	8	8	8	9	7	10
+9	9	8	9	7	9	9	9	7	7	6	7	10	10	5	9	10	9	5	5	6	9	8	5	6	9	5	10	6	8	9	8	5	9	6	7	6	7	10	7	10	10	9	8	8	6	5	8	8	6
+6	5	7	5	9	10	10	9	5	8	6	7	7	8	6	6	9	5	5	7	7	7	7	10	7	6	5	5	7	6	7	10	5	7	8	6	7	9	8	6	6	8	9	8	9	7	8	8	5	7];
+
+price = [21858	12775	35983	11001	44408	39002	41865	47161	44802	16474	22082	27325	13415	38332	28488	26179	43923	25976	10540	33788	19265	10588	24753	44874	10887	13075	19675	28988	11350	25468	11491	19299	41844	22537	17205	42728	26350	10071	15212	32210	32094	21121	26205	32188	17324	35921	13857	26759	15905	48009];
+
+OrdCost = [7	6	5	6	6	7	7	4	5	8	6	5	8	5	4	6	3	6	6	6	6	5	8	8	5	6	4	8	7	6	4	7	7	7	7	5	6	4	4	4	3	5	5	4	7	3	8	8	4	8];
+
+TransCost = [5	4	12	3	14	10	13	12	11	7	11	13	7	7	5	1	14	8	6	13	4	7	11	15	10	5	13	5	15	4	4	12	13	15	10	9	8	4	14	15	3	4	5	6	13	10	8	14	2	1];
+
+distance = [975	909	555	350	614	222	39	213	179	793	524	971	716	911	488	623	975	587	93	372	304	790	35	356	445	592	678	338	352	439	757	84	18	374	118	348	822	741	600	47	192	608	529	167	115	834	952	64	438	236];
+
+CarbonCost = [5	1	2	3	5	2	5	1	5	3	2	4	3	3	2	4	3	2	1	2	3	1	4	5	1	3	1	3	4	2	3	5	5	5	5	2	4	3	5	5	3	1	1	1	2	2	5	3	5	5];
+
+
+Budget = 2000000*i;
+Ccap = 20000*i*max(distance);
+OT = 0; %OT = order time
+WIC = [5	1	5	4	4	5	3	3	5	5	4	2	1	5	3	3	3	4	1	2	3	4	4	3	5	3	3	3	5	4	3	3	4	3	4	3	5	5	3	5	3	5	2	2	2	4	5	5	3	5]; % warehouse inventory cost
+TIC =2*WIC; %transport inventory cost
+PenaltyCost = 20000; % penalty cost per day
+alpha=0.01;
+
+Demand = [1710	2839	1471	1522	2945	2206	1005	1811	1066	1881	2519	1842	1848	1166	2024	2700	2933	1751	2027	1222	2460	2577	1088	2651	1089	1775	2236	1163	1124	1306	2355	1219	1278	2272	1734	2162	1237	2456	2520	1424	2412	2981	2755	2044	2619	2376	1834	2483	2191	2430];
+WarehouseCap = [1033	1918	1412	1053	1901	2112	2494	1750	1760	1799	1581	1559	1682	2264	2019	1318	1517	1795	2322	2467	1029	2258	1666	1820	2021	1067	2449	1133	1480	1877	2491	1403	1447	2064	1379	2316	1745	1633	1407	1355	1396	2163	2130	2144	2448	1232	1979	2014	1368	1245]; 
+LeadTime = [3	2	5	4	3	5	4	1	4	3	1	4	1	1	3	1	5	2	4	5	1	5	3	2	4	5	5	2	5	4	1	3	1	2	2	5	2	3	5	1	3	4	4	3	3	2	4	5	4	1];
+Deadline = max(LeadTime); %deadline for delivering items to the customer
+DelayProb = [0.120513025604957	0.0324914720161125	0.198292958321374	0.0410741262191134	0.137697476999164	0.0926274511970490	0.0170528170762422	0.0933457553996114	0.145516313672268	0.150482877430044	0.0854209453232643	0.183233007769568	0.120462237556441	0.0772596902138462	0.171549043001288	0.0100028209039239	0.147382523994940	0.116515770140936	0.104284271572496	0.0436652347709885	0.170088093583128	0.136927068193937	0.171120739815843	0.0655532974362831	0.141479509297331	0.164057051996244	0.140668904385849	0.197051474293529	0.0122240529846174	0.133128406103016	0.0809944297888197	0.109755224397609	0.0483723902423514	0.168320697476624	0.0575364163489693	0.103427292098054	0.0482625628537105	0.127494270668661	0.183636432457754	0.0120334711274896	0.164242670464578	0.167922528921197	0.0125776081568076	0.130430144901125	0.166632250603403	0.148096186907600	0.194953321050316	0.130624838032485	0.0906092977970427	0.0826928052564969]; 
+DelayTime = [3	1	5	5	1	1	4	2	2	2	1	2	4	5	3	5	4	1	2	2	2	2	4	1	5	5	4	4	4	5	1	5	1	2	2	3	2	2	5	3	2	1	4	5	1	3	5	5	3	1];
+
+
+save data
+
+%fitness= ProcureCost*Demand + OrdCost*Demand + TransCost*distance*Demand
+%+ CarbonCost*distance*Demand + DelayPeriod*DelayCost*Demand
+
+%algorithm's parameter setting
+data=load('data.mat');
+
+popsize = 100;
+maxiter=5000/popsize;
+
+pc=0.7; %pc=probability of crossover
+ncross=round(popsize*pc); % ncross = number of crossover
+
+pm=0.05;  %pm=probability of mutation
+nmut=round(popsize*pm); % nmut = number of mutation
+
+pi=1; %pi=probability of immunization
+nimmune=round(popsize*pi); % nmut = number of immunization
+
+
+emp.s=[]; %s = solution or selected suppliers
+emp.TSP=[]; %Total selling price
+emp.TOC=[]; %Total ordering cost
+emp.TPC=[]; %TPC = total procurement cost
+emp.TTC=[]; %Total transportation cost
+emp.TCC=[]; %TCC = tatal carbon cost
+emp.TWIC=[]; %Total warehouse inventory cost
+emp.TTIC=[]; %Total transport inventory cost
+emp.TPeC=[]; %Total penalty cost for missing deadline fo delay in delivery
+emp.fit=[]; %fit = fitness
+
+pop=repmat(emp,popsize,1); %pop= population
+
+tic
+
+
+for w = 1:popsize
+  
+    pop(w).s = randi([1,j],1,j);
+    pop(w)=fitness_Supplier_Selection(pop(w),data);
+    
+end
+
+% [value,index]=max([pop.fit]);
+% gpop=pop(index); %gpop=great population= best population
+
+[~,index]=sort([pop.fit],'descend');
+
+pop=pop(index);
+best_pop = pop(1);  %best individual of the population
+worst_pop=pop(popsize); %worst individual of the population
+
+
+
+for iter=1:maxiter
+    
+    %Genetic algorithm
+    
+    crosspop=repmat(emp,ncross,1);
+    
+    for n=1:2:ncross
+        random_sample = randperm(popsize,3); % selection
+        
+        fitness_matrix_of_random_sample=[pop(random_sample(1)).fit; pop(random_sample(2)).fit; pop(random_sample(3)).fit];
+        
+        [~,I]=mink(fitness_matrix_of_random_sample, 2); % I is an index that returns the two most minimum value from fitness_matrix
+        
+        if ismember(I,[1 2])
+            I=[random_sample(1); random_sample(2)];
+        end
+        
+        if ismember(I,[2 3])
+            I=[random_sample(2); random_sample(3)];
+        end
+        
+        if ismember(I,[3 1])
+            I=[random_sample(3); random_sample(1)];
+        end
+        
+        
+        p1=pop(I(1)).s; %p1= parent 1
+        p2=pop(I(2)).s; %p2= parent 2
+        
+        j=randi([1 i-1]);
+        
+        o1=[p1(1:j) p2(j+1:end)]; % o1 = child 1
+        o2=[p2(1:j) p1(j+1:end)]; % o1 = child 1
+        
+        crosspop(n).s=o1;
+        crosspop(n)=fitness_Supplier_Selection(crosspop(n),data);
+        
+        
+        if rand<pm
+            mutpop=repmat(emp,1,1);
+            s=crosspop(n).s;
+            mutpop(1)=crosspop(n);
+            
+            j1=randi([1 i-1]);
+            j2=randi([j1+1 i]);
+            
+            nj1=s(j1);
+            nj2=s(j2);
+            
+            s(j1)=nj2;
+            s(j2)=nj1;
+            
+            mutpop(1).s=s;
+            mutpop(1)=fitness_Supplier_Selection(mutpop(1),data);
+            
+           
+            %update population
+            if mutpop.fit < pop(popsize).fit
+                pop(popsize)=mutpop;
+            end
+        end
+        
+        % update population
+        
+        if crosspop(n).fit < pop(popsize).fit
+            pop(popsize)=crosspop(n);
+        end
+        
+        
+        crosspop(n+1).s=o2;
+        crosspop(n+1)=fitness_Supplier_Selection(crosspop(n+1),data);
+                
+        
+        if rand<pm
+            s=crosspop(n+1).s;
+            mutpop(1)=crosspop(n+1);
+            
+            j1=randi([1 i-1]);
+            j2=randi([j1+1 i]);
+            
+            nj1=s(j1);
+            nj2=s(j2);
+            
+            s(j1)=nj2;
+            s(j2)=nj1;
+            
+            mutpop(1).s=s;
+            mutpop(1)=fitness_Supplier_Selection(mutpop(1),data);
+                        
+        end
+        
+        
+        
+        % update population
+        if crosspop(n+1).fit < pop(popsize).fit
+            pop(popsize)=crosspop(n+1);
+        end
+        
+       % Immune Algorithm
+        for w=1:popsize
+            
+            if rand <pi
+                s=pop(w).s;
+                immunepop=repmat(emp,1,1);
+                
+                RandomNo = sort(randi([2,i-1],1,2));
+                immune_s = [s(1:RandomNo(1)-1) fliplr(s(RandomNo(1):RandomNo(2))) s(RandomNo(2)+1:i)];
+                immunepop(1).s = immune_s;
+                immunepop(1)=fitness_Supplier_Selection(immunepop(1),data);
+                                
+                if immunepop(1).fit < pop(popsize).fit
+                    pop(popsize) = immunepop(1);
+                end
+                
+            end
+            
+        end
+        
+    end
+end
+
+[~,index]=sort([pop.fit],'descend');
+pop=pop(index);
+best_pop = pop(1)  %best individual of the population
+
+toc
+
+
+clc
+clear
+close all
+
+i=100; %i=product
+j=100; % j=supplier
+
+
+ProcureCost = [7	5	6	7	8	6	8	8	9	8	6	5	8	8	5	10	9	8	9	9	6	7	5	8	8	6	7	7	10	7	8	7	10	6	9	8	8	6	6	8	10	10	6	8	6	10	8	7	6	7	6	5	5	7	8	8	10	7	5	7	7	5	9	5	6	5	6	9	6	8	6	6	8	5	7	10	6	9	10	7	5	6	10	8	5	6	10	9	9	5	5	7	8	9	8	9	6	10	8	5
+7	9	8	8	9	10	8	6	10	8	5	5	10	7	7	10	9	8	9	8	9	9	10	8	9	8	8	8	5	5	8	6	9	7	7	9	8	10	10	5	9	7	8	10	5	6	6	5	8	5	7	10	9	8	10	9	5	10	10	8	10	7	7	9	9	9	6	6	7	7	9	8	5	7	10	7	10	6	7	9	9	7	6	7	8	8	5	10	7	7	5	6	7	8	6	10	9	9	8	5
+7	8	7	7	6	8	8	6	9	7	10	7	10	5	6	9	9	10	5	5	8	7	8	6	10	7	8	5	10	8	7	9	9	7	7	8	7	7	6	10	7	5	9	6	5	5	5	7	6	5	10	9	9	10	7	5	6	9	7	5	8	6	10	7	6	5	9	9	9	8	10	5	9	7	7	7	9	6	8	8	7	8	10	6	6	8	9	6	8	5	10	10	9	9	6	7	9	7	9	8
+10	9	10	9	7	10	9	6	8	9	6	10	6	5	7	6	7	7	9	9	9	5	9	10	8	6	7	10	7	10	9	8	10	6	10	5	7	10	7	5	8	9	5	6	9	8	8	7	5	10	6	10	7	5	5	6	5	5	5	10	8	7	9	7	6	10	10	10	6	8	9	5	8	5	6	5	9	6	7	5	8	10	9	9	8	6	5	7	5	10	10	6	10	8	5	8	8	10	8	9
+9	8	10	8	7	9	7	5	8	10	7	7	8	6	8	8	7	8	9	9	7	5	8	5	6	7	5	7	9	8	8	8	10	9	7	9	8	7	6	8	5	5	10	7	7	8	7	9	9	10	7	8	9	8	9	9	8	10	7	6	8	6	5	9	10	5	6	8	8	5	5	6	9	10	5	7	6	6	7	6	9	9	9	10	7	9	5	10	9	6	5	10	5	6	5	8	7	8	9	9
+8	9	7	5	9	6	7	5	7	8	8	8	8	9	5	7	7	9	5	8	8	10	8	6	7	8	6	8	8	8	6	6	7	9	7	7	8	8	7	8	6	7	8	9	5	10	10	8	9	8	9	9	10	6	9	6	5	8	9	8	6	9	7	9	9	7	5	7	7	10	8	6	10	9	10	10	8	5	5	5	8	6	6	8	9	9	9	7	6	8	10	5	8	10	6	10	5	8	8	5
+8	5	8	9	7	8	10	8	9	8	6	9	7	8	5	8	6	5	6	7	8	9	9	6	9	5	9	10	6	8	10	10	9	7	5	6	7	5	7	8	8	8	6	5	9	9	7	7	10	5	8	9	8	5	8	7	7	8	5	7	10	5	6	10	5	7	10	6	10	10	8	9	9	7	8	7	7	7	6	5	10	7	8	5	6	10	8	10	7	9	5	8	5	5	6	8	7	9	7	8
+7	8	8	7	10	10	9	7	8	6	9	7	6	10	5	8	8	9	8	7	8	9	10	8	8	8	8	6	7	9	7	6	10	6	6	5	10	10	8	10	7	6	9	7	6	6	6	10	9	10	7	10	9	9	7	5	9	6	7	10	5	8	8	5	9	7	5	6	8	5	8	7	8	9	6	7	9	6	5	10	8	6	8	5	7	5	6	5	9	8	5	7	5	9	7	6	10	10	5	8
+9	6	5	5	10	6	7	6	10	9	6	7	7	9	5	7	7	6	7	5	7	8	9	8	7	9	5	8	7	7	10	5	5	7	5	8	7	7	5	8	7	8	5	5	8	7	8	6	6	5	9	9	10	5	6	8	7	10	10	9	6	7	5	6	10	7	9	7	9	8	9	7	8	9	6	10	9	9	9	5	6	8	9	7	10	5	10	6	7	10	7	5	5	5	6	6	5	8	10	6
+7	7	7	10	8	9	8	7	8	9	5	9	9	7	8	8	9	10	5	8	5	6	5	5	9	6	6	5	5	7	5	5	7	6	5	9	6	8	8	6	8	7	10	8	5	10	6	7	9	6	10	9	10	6	7	10	6	7	5	5	6	8	7	5	6	8	5	10	9	7	10	5	6	10	5	6	10	5	9	6	7	10	10	7	8	5	7	10	6	7	9	10	6	7	5	10	10	9	10	10
+10	10	10	6	7	8	6	6	10	10	7	5	7	10	8	8	7	9	7	5	5	8	10	10	5	9	6	6	6	8	8	7	7	5	9	8	6	7	6	6	9	8	7	8	7	9	6	9	6	10	5	7	6	8	8	7	5	5	6	8	9	6	5	10	7	7	7	5	5	8	10	6	6	9	7	7	6	10	8	9	5	8	5	9	9	7	8	9	8	8	7	8	7	10	9	9	9	6	7	6
+10	8	7	7	6	9	9	6	8	9	6	10	6	8	10	5	9	7	9	8	5	5	5	7	5	6	7	5	6	6	7	9	5	8	7	6	7	8	5	10	6	5	9	8	7	8	8	6	7	9	8	6	6	5	9	6	10	8	9	5	8	7	5	9	9	8	9	10	10	10	5	9	6	6	10	5	7	10	10	7	9	7	9	10	9	8	6	7	8	7	6	7	7	8	8	8	9	6	9	8
+10	6	10	5	8	10	7	9	10	5	9	8	7	5	8	9	10	6	10	7	6	5	5	9	6	6	6	5	10	9	7	9	10	5	5	10	6	5	8	5	10	6	7	5	9	5	5	8	10	9	7	7	5	7	8	10	5	6	8	9	7	6	6	9	6	7	5	10	8	7	9	10	5	6	7	7	8	7	10	10	9	5	7	5	6	10	9	8	6	8	6	8	9	8	6	8	9	9	9	9
+8	6	7	5	5	6	6	5	9	8	8	8	7	5	8	7	5	9	6	6	5	7	10	10	7	9	7	8	8	6	9	8	6	10	10	8	5	6	5	8	10	9	6	6	5	10	10	10	5	9	10	7	10	7	5	5	5	6	10	10	6	9	10	10	5	8	8	10	10	6	7	5	8	5	8	5	8	8	9	10	7	8	9	10	10	10	6	5	6	6	5	7	8	8	6	9	10	10	6	9
+9	9	7	5	8	9	10	6	10	7	5	9	8	10	5	5	8	7	10	10	6	6	9	5	9	8	10	7	10	10	5	9	5	6	7	7	6	5	9	5	10	9	6	8	5	7	9	7	9	5	6	7	10	8	5	9	8	5	9	7	8	6	8	9	9	9	9	7	8	8	8	5	10	5	8	7	8	6	5	6	6	8	8	6	9	10	9	8	8	7	7	5	10	5	10	5	9	9	10	10
+6	10	5	9	10	10	9	9	9	10	9	6	10	10	5	9	7	7	7	8	8	6	5	7	10	7	9	6	9	9	10	8	6	5	10	5	6	7	6	5	9	5	7	8	5	7	9	9	5	5	7	8	9	5	5	9	9	10	9	10	9	7	9	7	8	9	9	9	8	9	9	5	9	6	6	10	10	9	9	10	10	7	7	8	10	10	7	7	7	7	5	5	6	5	6	7	10	8	7	9
+9	6	6	10	7	6	8	8	5	9	9	7	7	9	5	10	5	5	6	10	9	5	6	5	5	6	9	7	7	8	7	6	9	10	9	9	8	6	5	6	10	9	9	8	5	9	7	6	10	9	9	6	7	8	9	8	5	6	10	10	9	8	7	6	10	5	10	7	5	8	8	9	7	6	9	10	5	6	5	5	8	8	5	10	9	7	10	7	9	5	5	7	9	8	9	5	5	10	6	6
+6	10	7	5	10	6	5	5	6	7	8	6	9	5	5	9	7	8	5	8	10	7	7	6	7	5	7	5	10	9	5	9	6	5	10	6	9	7	8	10	10	10	8	7	9	6	6	9	10	7	6	7	10	10	7	10	5	6	7	9	5	8	10	9	6	8	7	10	6	8	8	7	9	8	5	9	10	10	7	6	6	6	5	5	5	7	9	6	9	9	10	7	7	7	7	9	5	10	9	5
+8	10	5	10	9	5	9	8	10	6	7	6	9	8	7	10	7	8	8	10	5	8	7	5	8	7	7	5	7	9	10	8	7	5	5	9	7	7	5	7	9	5	6	8	10	8	10	8	5	7	7	10	10	9	10	7	8	5	8	7	6	9	10	9	8	8	8	9	6	6	8	8	9	5	5	9	9	10	5	6	8	8	5	10	7	5	8	8	10	8	8	9	6	9	5	7	8	9	8	8
+10	5	10	5	8	8	7	5	6	8	5	6	8	9	10	9	5	5	10	8	9	6	5	5	5	9	8	5	7	9	6	6	9	6	7	5	5	10	10	6	9	8	7	9	5	6	6	8	8	10	7	7	8	7	6	9	8	5	9	8	7	8	6	5	7	5	7	6	7	9	7	7	7	8	7	7	9	7	6	5	7	9	9	8	7	9	10	7	7	9	5	9	5	10	10	6	6	5	8	5
+8	5	6	8	7	10	5	7	5	6	7	8	8	5	7	9	10	8	9	8	8	6	9	8	7	5	7	5	5	8	8	7	10	9	6	10	6	9	5	5	9	10	10	10	6	7	6	9	8	7	10	10	9	7	9	8	5	6	8	9	5	5	9	8	10	6	9	7	10	8	7	7	7	10	7	8	8	5	9	8	5	7	9	5	10	5	8	8	5	5	9	10	7	7	9	10	8	6	6	8
+8	9	6	6	8	7	9	5	10	8	8	5	7	10	8	9	10	6	10	6	10	5	8	7	8	8	5	9	7	6	7	5	6	9	9	10	5	8	10	6	5	9	9	5	9	6	8	7	5	9	9	8	7	6	8	7	6	8	10	5	5	9	10	6	5	10	8	6	8	10	7	6	9	8	8	9	6	8	9	5	5	7	6	6	8	9	5	8	8	9	9	8	9	5	10	7	10	9	9	6
+7	7	5	5	9	8	9	8	5	7	7	7	10	10	8	5	5	7	8	5	8	5	8	8	10	10	5	8	10	5	9	6	7	6	6	8	7	9	7	9	7	10	6	7	6	7	7	8	5	6	8	6	9	9	8	8	6	9	5	5	9	7	7	10	6	10	10	8	6	9	6	7	7	7	5	5	6	8	5	9	5	7	6	5	10	6	8	8	7	6	10	7	7	5	8	9	10	8	5	5
+5	8	8	7	8	9	8	6	5	9	7	7	8	8	5	9	8	7	8	10	7	5	10	5	6	9	6	5	10	10	7	5	6	10	8	6	9	8	8	6	10	10	5	6	9	6	8	6	6	5	10	6	6	6	7	5	8	9	6	7	9	8	7	6	7	9	6	8	7	10	8	6	8	7	6	5	10	6	9	5	9	7	10	5	8	6	9	10	10	6	7	6	10	6	10	7	9	5	10	7
+8	9	6	7	9	6	5	9	9	5	7	5	6	6	10	10	6	7	5	10	10	5	7	9	9	10	9	8	8	6	7	7	7	6	7	6	7	9	6	9	6	5	9	10	6	7	7	9	10	9	9	7	7	8	5	5	8	8	6	6	10	8	5	10	6	10	8	8	9	10	5	8	10	7	10	10	10	5	7	8	5	5	5	9	10	6	8	5	6	9	8	5	9	10	8	7	8	8	9	7
+10	7	7	6	10	6	8	7	10	9	9	6	6	8	9	5	6	10	8	5	7	8	6	7	5	8	8	7	10	10	6	9	10	7	10	5	7	5	5	7	5	8	10	6	7	6	5	7	5	6	8	8	8	7	7	8	5	10	6	10	10	6	5	5	7	8	10	9	7	5	10	10	7	5	10	7	10	7	9	9	8	5	7	9	6	7	7	7	10	10	9	5	5	8	9	5	8	6	7	5
+10	7	8	9	5	5	8	5	5	10	5	10	7	7	10	9	10	10	7	7	6	5	9	5	5	8	7	5	5	10	9	6	7	8	8	6	5	6	5	7	6	8	5	8	8	7	5	7	9	10	6	6	9	9	10	10	5	10	6	10	7	8	10	5	7	10	6	6	9	7	6	8	10	5	9	6	6	5	9	8	8	7	9	5	6	10	5	10	7	7	6	8	10	6	7	10	9	6	7	9
+9	9	7	10	5	5	8	8	6	7	8	5	6	5	7	7	6	6	8	9	6	9	8	7	8	6	9	10	7	9	5	7	7	6	10	6	7	6	8	5	5	8	10	9	10	9	6	10	8	5	9	8	10	5	7	5	8	5	5	7	5	6	5	9	6	9	8	5	9	10	8	8	9	8	7	9	8	5	8	9	7	5	9	10	8	10	9	8	5	10	9	6	8	6	8	9	9	9	10	9
+9	8	7	8	6	5	6	5	6	9	5	5	7	9	8	10	6	10	7	5	8	10	5	8	8	7	9	9	8	7	5	5	6	10	8	5	7	8	5	5	9	6	9	8	5	5	8	5	5	5	6	9	8	5	6	9	10	8	10	10	7	8	6	5	5	9	5	6	10	6	9	9	9	9	9	5	6	6	8	6	10	5	8	6	9	9	6	7	10	8	6	5	7	8	9	8	9	10	7	7
+10	5	7	7	7	5	10	6	8	7	8	8	10	8	6	6	8	10	5	7	10	5	6	9	6	5	10	7	6	7	10	6	5	6	6	5	5	10	7	9	9	10	8	8	7	8	5	6	10	9	5	8	10	6	10	9	5	10	6	7	10	10	10	5	10	5	7	5	7	9	5	7	7	6	7	8	10	8	8	5	10	9	9	7	7	10	10	6	9	9	10	5	7	10	6	5	5	8	5	5
+7	10	8	9	8	5	6	9	9	9	9	5	9	7	7	7	7	8	6	7	9	10	10	8	7	10	9	7	5	9	6	6	10	10	8	7	9	6	5	5	9	7	5	7	5	8	10	6	8	10	5	6	5	8	6	6	5	9	8	10	10	5	10	5	9	10	5	6	7	5	9	5	6	5	6	9	5	9	7	5	5	10	5	6	9	5	9	7	10	10	5	5	9	5	5	7	8	9	5	8
+7	7	5	6	9	8	10	9	9	10	7	10	10	6	6	9	6	10	7	8	8	5	9	7	8	8	5	6	6	8	9	6	9	5	10	5	7	10	7	5	7	9	5	7	7	10	5	6	8	7	5	8	7	8	10	6	5	8	9	6	8	8	10	6	7	9	5	9	5	5	7	7	6	7	8	9	5	5	8	8	8	10	5	6	9	5	8	7	8	5	10	6	10	10	7	9	9	8	9	10
+9	5	5	10	6	5	7	10	6	7	6	6	10	6	8	10	7	9	6	5	8	10	7	5	5	9	6	5	8	9	7	7	10	5	8	10	7	9	10	6	7	6	9	10	10	9	7	9	6	9	10	10	9	5	5	8	9	7	8	7	10	7	7	6	7	5	5	8	9	9	10	5	9	6	5	9	10	8	9	7	10	7	7	7	9	7	9	5	7	6	5	6	10	7	6	6	5	5	5	5
+10	8	8	9	8	10	10	5	5	6	5	7	6	5	8	10	8	9	5	8	5	7	7	5	10	5	9	5	5	9	9	10	10	9	6	6	10	7	7	6	9	8	5	8	9	10	8	6	9	8	10	6	6	10	8	8	9	9	5	9	9	6	9	6	9	6	6	9	8	10	7	7	5	6	5	8	10	8	6	6	6	8	8	9	10	9	5	7	6	9	10	7	7	6	9	8	6	5	9	8
+6	7	5	9	7	8	7	7	5	6	5	10	7	5	6	10	9	9	6	8	6	10	9	7	10	9	9	8	9	8	8	6	7	5	10	5	6	9	7	9	5	8	7	10	6	9	8	9	9	9	7	9	7	10	10	9	5	5	6	9	9	5	5	5	8	5	7	8	8	9	10	10	8	5	8	8	8	7	8	10	5	7	7	8	6	5	10	7	7	6	10	9	6	10	9	9	7	6	8	8
+10	7	8	10	8	5	5	10	7	5	9	6	8	10	5	8	5	10	9	8	6	9	6	10	6	7	8	6	8	7	5	5	7	10	10	7	9	9	6	7	6	7	5	6	5	5	8	8	7	6	9	6	5	9	6	5	8	10	9	6	10	10	7	7	5	6	6	10	7	8	8	9	10	6	9	9	7	10	5	9	5	5	6	6	7	5	7	6	5	5	8	8	6	10	8	10	7	5	9	9
+10	7	6	5	7	7	8	7	6	6	6	10	7	8	9	7	9	6	9	6	7	7	9	7	6	5	9	5	10	5	7	7	8	8	7	6	9	10	10	5	6	10	8	8	9	6	10	9	6	9	7	7	7	8	6	5	6	7	7	10	7	9	6	9	8	10	10	9	8	10	9	8	8	6	5	9	7	10	7	9	6	7	5	5	7	10	9	8	7	10	7	10	6	6	9	10	9	8	7	7
+5	9	9	9	10	9	7	8	8	6	10	5	7	9	10	10	9	5	10	10	10	5	10	8	7	8	9	5	6	10	10	5	5	5	5	9	9	9	10	5	7	5	5	10	7	5	6	5	5	10	7	9	7	5	9	5	7	10	5	7	9	10	7	5	5	9	7	10	6	10	9	9	10	5	7	8	9	6	8	10	6	9	7	7	10	5	10	10	7	7	5	5	8	6	8	6	8	5	7	8
+5	5	10	10	7	5	5	9	5	7	8	7	6	5	7	8	8	10	9	10	10	7	8	6	8	9	8	10	5	6	6	5	6	9	5	5	5	8	10	7	9	8	5	6	10	5	5	9	6	9	10	7	10	8	5	8	8	6	8	8	7	7	6	9	9	10	7	10	6	7	8	10	6	9	7	6	5	8	9	8	6	7	7	7	7	5	5	10	5	10	5	5	5	8	6	9	10	8	9	7
+9	6	10	7	6	9	8	9	8	5	7	8	9	7	10	8	7	7	7	5	5	5	8	8	6	8	8	9	9	8	7	10	8	6	9	9	7	8	7	8	6	10	9	6	7	5	8	6	8	5	9	5	7	9	8	8	5	10	6	9	5	5	8	5	5	5	6	9	8	10	7	5	7	9	5	7	10	6	8	8	8	8	6	5	8	9	6	6	9	10	6	5	8	7	5	9	7	8	6	7
+9	5	6	9	6	5	7	8	7	9	9	7	6	8	10	9	6	9	5	9	6	5	9	10	7	9	8	7	9	9	8	9	9	7	7	9	7	7	9	9	8	8	5	10	9	8	7	8	6	10	8	7	9	7	8	9	6	7	10	6	7	9	10	10	7	9	8	10	6	5	10	10	5	5	8	9	9	8	10	6	6	5	7	9	9	7	7	9	10	10	6	8	8	9	6	6	8	7	9	6
+5	8	10	8	8	6	10	7	9	6	9	6	9	6	10	6	10	10	5	8	5	10	8	10	6	9	6	5	6	6	10	9	7	10	10	8	8	9	5	7	5	7	10	10	7	5	9	7	10	7	8	8	7	9	10	7	5	6	10	8	10	7	8	5	10	5	7	5	5	10	5	9	10	7	6	9	6	8	5	6	9	8	6	9	7	5	8	8	9	7	10	5	9	10	6	5	9	7	9	9
+10	7	8	7	9	6	9	5	7	5	8	5	10	10	6	9	9	9	9	9	5	6	6	6	5	10	9	9	7	9	10	6	10	5	5	7	7	6	9	8	5	6	10	9	7	9	8	9	7	10	10	5	10	5	7	5	6	10	7	6	6	7	8	8	9	8	6	9	8	9	6	5	6	7	10	8	6	6	5	10	5	10	5	9	8	6	6	7	10	9	6	5	5	6	10	9	7	7	10	5
+6	8	8	5	6	6	8	6	8	5	10	8	7	8	6	6	7	8	8	7	6	7	10	5	9	9	7	5	7	7	9	10	5	7	8	7	7	6	5	8	5	7	9	5	8	9	9	5	9	9	6	6	8	5	6	5	8	8	7	8	9	8	5	9	7	7	8	7	6	7	5	10	8	9	5	5	10	10	8	6	6	9	10	9	9	6	6	7	8	10	9	6	9	7	10	5	7	7	10	5
+6	9	10	10	6	8	8	9	8	9	9	10	10	6	6	7	8	5	5	9	9	6	8	9	6	7	8	5	7	9	5	9	7	7	9	6	8	9	10	9	6	9	10	10	9	5	6	10	7	8	7	5	5	8	8	10	7	7	9	10	7	7	7	6	6	5	7	5	8	8	7	8	9	9	9	5	8	5	5	7	6	6	6	7	7	10	10	7	10	6	6	9	10	9	8	5	5	7	9	5
+8	6	5	7	8	10	5	7	10	9	8	9	8	8	8	10	9	9	7	10	7	6	10	7	7	6	8	7	10	8	6	5	8	9	9	7	5	5	6	10	9	7	5	6	6	9	5	10	5	7	7	5	9	5	8	8	7	9	8	5	8	10	10	5	5	7	6	5	5	6	5	10	6	5	7	5	6	8	9	6	10	9	10	6	6	10	6	8	9	5	5	8	9	7	7	5	6	7	6	7
+6	10	9	7	10	7	9	8	9	7	6	5	6	6	7	5	8	8	7	8	9	8	9	6	9	7	6	6	6	9	7	7	9	6	5	6	10	6	7	7	9	7	5	9	9	6	9	8	5	6	6	8	5	6	9	9	5	9	8	5	5	5	7	7	8	10	8	7	9	5	5	6	9	8	7	10	8	8	6	8	5	8	7	8	5	8	7	5	8	6	6	5	8	9	10	10	10	10	8	9
+7	9	9	8	8	7	6	9	6	8	9	5	8	5	7	6	6	8	6	9	9	5	7	5	6	6	7	9	5	9	10	5	6	5	9	6	10	9	5	6	6	9	8	8	8	8	6	8	7	6	5	5	8	7	9	9	7	7	7	5	7	10	10	6	10	5	10	10	6	6	8	5	6	7	10	8	10	6	8	9	5	10	9	5	7	8	7	5	5	9	5	7	6	7	5	10	8	7	10	5
+6	5	9	6	8	6	9	10	8	9	7	7	6	6	9	8	6	8	8	5	6	10	8	5	8	7	6	7	9	9	8	7	8	7	9	9	6	9	6	7	8	8	8	5	10	8	6	8	6	7	10	10	10	5	6	5	5	6	8	8	10	8	8	9	8	10	6	9	8	9	5	10	10	6	6	6	6	10	7	5	9	6	9	10	7	8	6	5	5	10	5	6	5	10	10	10	9	7	6	8
+8	7	7	7	6	10	5	8	7	9	9	10	6	9	10	6	6	10	6	9	9	8	5	10	6	7	6	6	9	6	9	9	6	8	7	10	7	8	6	7	8	6	10	7	7	5	7	5	6	10	9	9	7	6	5	10	8	5	10	5	8	10	9	7	9	6	6	9	7	9	8	10	8	10	7	10	6	5	8	9	9	8	10	8	8	5	10	10	5	7	5	8	5	8	5	7	7	6	10	8
+7	10	7	10	6	6	5	10	9	10	5	6	10	7	6	8	8	6	10	7	10	10	10	9	10	7	5	5	5	10	9	6	5	8	9	8	7	5	9	5	5	8	6	5	5	8	9	10	8	8	5	10	10	9	10	6	5	7	6	6	6	7	9	6	9	7	6	6	10	6	6	9	10	5	6	7	7	7	7	8	9	10	10	9	6	8	5	6	5	9	6	7	10	7	10	9	10	8	10	5
+8	6	5	8	6	9	10	9	6	8	10	8	8	5	9	8	10	5	8	9	8	6	6	9	5	8	9	7	8	9	9	10	9	10	9	7	9	10	5	10	5	9	8	7	7	8	8	10	9	6	7	10	6	5	7	5	9	7	7	6	6	9	10	10	8	9	6	8	7	8	5	5	6	9	8	8	7	8	10	8	10	8	9	9	5	6	10	5	5	5	9	10	6	10	9	8	8	6	6	9
+10	5	8	5	5	9	9	8	7	6	5	7	8	6	10	6	7	8	6	8	5	10	6	9	5	9	7	8	5	8	10	5	9	7	5	7	9	9	10	10	9	6	10	7	8	5	9	6	9	9	9	5	6	8	6	7	6	10	8	7	5	5	10	5	7	8	7	8	7	9	5	9	9	8	7	5	7	10	6	8	7	9	5	7	6	6	7	6	5	9	6	5	8	6	5	8	8	8	7	5
+6	9	7	8	7	5	8	7	10	7	7	6	7	10	8	10	6	8	7	9	9	10	6	8	7	7	9	5	10	9	10	8	9	5	8	7	6	10	8	9	6	6	9	10	7	5	8	6	5	7	5	9	10	6	7	7	7	10	6	10	10	9	8	10	9	6	7	5	10	10	8	10	9	6	9	5	9	6	10	7	5	9	5	10	9	9	10	6	8	10	5	8	8	10	6	9	5	8	6	9
+6	8	10	10	5	5	10	8	10	7	7	6	9	10	5	7	10	9	7	7	5	6	5	10	10	9	10	7	7	9	9	10	6	10	9	7	8	10	10	6	8	8	6	6	5	7	9	8	5	10	6	9	6	5	6	6	7	8	8	10	8	9	6	7	7	10	9	10	5	5	9	8	6	8	9	7	9	7	6	6	9	5	8	7	6	9	9	7	5	6	8	9	6	9	5	10	8	7	5	10
+9	5	9	8	10	7	7	9	6	8	9	5	10	6	5	7	10	8	6	7	7	9	7	7	7	6	6	9	10	8	8	6	5	10	7	6	5	10	8	8	10	7	6	8	7	10	6	7	9	6	5	10	5	9	7	6	8	8	8	10	10	7	10	8	10	10	7	7	5	7	6	5	5	5	9	9	7	8	9	7	6	7	10	5	9	10	9	10	9	5	6	8	8	7	9	6	6	9	9	5
+5	5	6	10	7	6	7	7	7	6	5	6	7	6	10	6	5	10	10	9	8	7	10	5	8	7	8	8	9	7	10	5	5	6	5	7	10	7	9	8	5	6	6	8	6	10	8	9	7	8	8	8	8	10	6	6	7	10	10	9	8	10	6	9	10	7	6	9	5	7	7	10	6	7	7	10	7	5	6	5	9	5	7	10	10	8	8	9	9	8	9	7	6	7	5	10	8	10	9	6
+7	5	6	9	5	7	8	6	9	6	8	8	5	6	6	7	8	5	9	9	10	5	7	8	5	9	6	7	8	6	7	6	5	9	7	7	8	10	7	6	7	7	7	9	5	5	7	10	8	6	6	7	10	8	5	10	8	5	10	6	7	7	9	9	10	5	5	8	5	8	6	10	5	7	6	9	8	8	8	9	5	9	6	5	8	6	5	5	7	7	10	7	10	5	7	6	7	5	7	10
+10	8	6	7	9	8	9	7	5	5	10	7	7	7	8	8	8	7	7	8	7	6	8	9	5	9	10	5	6	7	9	7	7	7	5	5	6	8	10	8	8	7	10	8	9	7	5	9	7	10	9	10	6	10	8	7	9	7	6	10	9	8	10	5	9	9	7	6	10	6	8	5	10	10	9	7	5	5	5	7	10	5	10	7	8	8	9	10	9	7	8	10	7	9	8	5	7	9	7	10
+10	7	10	9	7	8	8	5	6	10	5	5	6	7	6	9	8	6	5	8	7	7	5	5	6	9	5	5	6	10	5	9	5	5	6	5	5	6	10	5	7	10	10	7	9	8	9	5	6	8	7	10	7	5	9	6	5	10	9	9	6	10	6	8	10	7	5	10	5	5	5	9	10	5	10	8	7	7	7	10	5	9	8	8	5	10	7	9	6	10	8	10	5	9	10	8	7	6	7	5
+6	8	8	7	10	10	10	9	9	9	10	10	8	5	10	6	10	5	10	9	6	8	9	9	6	8	6	6	10	10	9	6	6	10	7	8	7	6	8	9	10	6	6	9	5	5	9	9	8	8	5	5	7	5	10	8	7	6	5	10	10	9	7	7	10	7	5	10	6	9	8	6	7	9	9	10	8	5	9	10	5	6	5	8	9	8	8	5	6	8	9	7	6	6	10	9	5	9	10	7
+10	9	9	7	10	8	7	5	10	8	5	10	6	5	7	10	9	6	6	9	5	6	5	8	10	9	6	10	7	5	8	8	9	8	5	10	7	10	9	7	10	10	8	9	10	5	7	10	5	9	10	7	9	9	7	10	10	5	10	7	7	7	8	7	6	7	5	5	10	6	9	7	7	9	6	10	9	10	8	9	9	9	6	6	5	8	9	5	6	9	5	9	5	10	8	6	7	7	7	6
+10	10	8	10	5	5	5	6	6	10	9	7	8	8	9	6	7	7	7	8	10	9	10	6	7	10	6	7	7	7	10	10	7	9	5	9	8	10	10	8	8	10	6	7	5	9	8	10	6	7	7	8	6	5	9	7	9	9	10	7	7	5	10	8	9	9	10	5	5	5	8	7	10	8	10	6	10	7	5	8	10	7	10	9	7	9	5	5	9	9	8	8	8	9	7	8	10	10	5	10
+6	5	6	9	5	5	5	7	5	6	8	5	8	7	5	8	5	7	8	5	10	5	8	8	5	10	10	6	10	5	8	6	8	7	7	10	5	6	7	5	6	7	10	9	9	10	9	8	7	7	6	6	8	9	7	7	9	7	8	5	10	6	7	10	9	9	9	8	7	10	10	9	5	7	6	8	7	7	5	6	6	9	5	8	8	9	5	10	7	5	9	7	10	5	8	9	9	9	7	10
+5	7	7	8	7	9	7	6	10	8	10	8	5	5	5	10	6	8	10	5	10	10	6	5	8	5	9	5	5	6	9	8	10	6	6	9	9	8	8	8	10	7	10	5	8	5	9	9	5	6	6	10	7	6	10	7	5	8	9	6	7	8	9	7	5	5	8	6	10	6	8	5	10	9	9	5	9	7	9	7	8	6	7	7	8	9	8	8	9	8	7	6	7	9	8	5	5	6	6	7
+5	8	5	8	7	10	5	7	5	5	5	8	7	9	10	6	5	10	5	9	6	7	5	5	9	5	9	7	10	7	5	10	9	6	9	8	6	6	5	6	7	6	9	10	7	6	10	8	6	7	9	6	9	10	9	6	10	5	10	7	6	8	10	8	5	6	10	9	7	9	9	8	8	5	8	5	5	7	10	9	6	8	6	8	7	9	5	10	7	10	5	7	7	10	8	5	10	10	6	5
+5	7	5	8	10	9	9	7	5	10	6	8	8	6	10	9	8	8	5	9	10	7	8	9	6	6	8	10	10	8	10	6	6	8	10	7	10	5	7	5	10	6	10	6	9	7	10	9	5	7	7	10	5	6	10	6	9	8	8	7	7	8	8	9	8	6	5	8	8	9	9	9	8	6	7	10	6	10	7	8	9	10	9	7	8	6	7	10	10	5	8	5	9	6	8	9	8	9	7	10
+5	8	7	5	8	6	6	5	6	8	5	7	9	9	8	7	7	8	10	5	8	9	6	9	10	7	6	5	5	8	8	9	6	8	9	9	10	10	8	6	10	9	7	7	9	5	10	8	9	6	6	5	8	5	7	9	9	5	10	9	6	8	5	5	10	7	10	10	5	7	6	9	10	9	8	5	10	8	6	10	5	7	8	5	7	9	7	10	8	10	8	6	9	5	8	10	5	9	6	8
+8	9	8	10	7	9	9	10	9	9	10	8	7	9	9	10	8	6	8	7	5	7	8	9	8	9	9	7	6	10	8	5	5	7	6	7	8	7	8	5	10	5	7	8	7	9	5	9	9	8	6	7	5	8	8	5	7	5	9	8	6	9	5	7	9	6	6	10	10	9	10	5	6	10	6	6	5	9	8	8	8	9	5	7	7	8	7	8	7	6	7	9	7	9	7	7	10	9	5	10
+5	8	8	6	10	7	9	8	8	5	6	10	7	10	8	6	9	9	6	7	8	7	5	6	10	5	7	7	6	9	8	5	10	7	7	8	6	6	9	10	8	8	5	9	5	6	9	5	8	6	7	9	10	8	9	7	8	10	10	10	10	9	9	5	8	6	7	9	6	8	5	7	9	9	7	8	6	5	8	6	7	10	6	9	8	9	7	5	10	10	5	10	6	8	8	6	5	10	6	6
+9	9	9	8	8	8	5	10	9	8	10	5	8	10	5	10	5	5	7	8	7	6	10	6	9	7	6	7	10	9	9	7	8	5	5	7	5	8	9	10	7	5	7	7	6	6	5	7	5	9	9	10	10	6	10	6	7	10	5	8	7	5	8	9	8	5	5	9	8	8	5	10	6	10	9	5	8	5	10	5	7	7	5	6	6	8	7	7	7	8	8	6	9	8	7	9	8	6	5	9
+9	7	7	9	8	7	8	9	9	10	6	10	10	10	8	8	8	6	6	6	9	6	10	5	10	10	8	6	8	5	9	6	10	7	6	6	10	10	10	8	9	7	5	6	10	8	10	9	10	8	7	6	10	10	6	7	9	7	5	5	5	5	9	6	7	5	6	8	7	9	6	5	10	10	10	10	7	6	5	9	7	5	8	5	7	9	9	5	8	5	6	5	6	5	6	7	9	7	5	6
+7	7	8	6	9	6	10	8	9	7	9	10	10	10	10	5	7	6	7	7	8	10	10	8	5	8	10	10	6	7	7	5	6	7	6	5	5	7	5	10	5	8	10	9	8	5	7	8	9	7	10	5	9	5	7	8	7	8	8	6	8	8	9	6	9	5	9	9	9	9	10	6	5	8	10	6	7	5	9	6	9	8	5	6	9	8	10	9	8	10	9	10	7	8	6	7	8	6	5	5
+5	5	10	10	9	10	10	7	6	5	6	8	5	6	5	8	8	8	5	10	7	6	10	6	5	10	6	9	10	8	8	10	7	7	6	8	9	6	7	6	8	8	8	7	8	8	5	9	9	10	8	5	9	5	5	7	9	9	8	6	9	7	5	10	10	6	9	10	6	9	6	8	10	9	8	10	10	9	10	7	7	10	6	5	10	5	8	7	6	10	5	9	8	6	7	5	10	6	9	9
+9	7	7	6	10	5	6	8	5	8	10	8	6	10	9	6	7	5	5	8	6	5	8	7	6	7	9	6	6	8	9	9	8	7	9	7	7	7	9	7	10	10	8	5	9	5	5	5	10	7	8	10	7	10	9	8	10	9	6	5	9	10	7	5	8	7	10	5	10	8	7	8	6	9	6	8	7	7	10	9	6	9	6	6	5	10	9	10	8	7	10	5	10	8	6	8	6	7	10	6
+10	6	5	9	7	5	5	5	7	8	10	5	10	7	6	9	7	6	6	5	6	10	6	10	10	5	9	5	9	10	5	6	8	6	10	9	10	5	8	9	9	9	10	5	8	8	10	7	9	5	9	8	7	10	9	5	8	10	5	7	8	8	9	6	6	5	9	7	8	9	10	7	5	8	7	5	6	6	5	6	6	9	8	8	9	10	8	7	7	9	5	10	10	8	7	5	8	7	10	8
+5	7	6	6	6	9	9	9	8	9	9	5	8	6	7	7	6	7	10	5	5	10	6	9	8	10	10	5	5	8	7	7	6	9	7	8	6	5	7	10	9	8	5	8	9	10	9	6	6	10	10	7	9	9	6	5	7	7	7	9	10	10	9	6	7	7	7	9	5	6	7	10	7	5	6	6	7	7	6	8	6	6	10	5	10	10	9	9	9	8	7	10	5	6	7	7	6	10	8	5
+8	7	5	6	9	5	7	9	5	6	5	5	10	8	6	7	9	10	10	8	10	5	8	6	9	10	8	7	8	9	10	10	9	9	7	5	7	7	5	5	9	5	5	6	8	5	10	10	8	9	10	5	6	9	6	7	10	6	5	9	5	7	10	9	5	5	6	7	7	7	10	7	7	7	9	5	10	10	6	9	7	9	5	7	10	5	8	6	5	9	6	5	9	7	8	8	7	7	10	5
+8	7	10	6	6	5	7	6	10	5	10	9	6	5	7	10	10	5	10	10	6	5	9	10	6	8	8	5	5	7	9	8	9	10	5	8	5	7	7	8	8	7	7	5	7	9	5	6	5	7	8	8	7	7	10	8	7	10	5	6	6	7	9	10	5	6	10	8	5	10	9	10	6	9	8	10	6	5	9	9	7	7	6	8	6	5	10	10	9	5	8	8	10	5	7	9	10	10	9	10
+6	10	10	6	10	5	9	9	10	5	7	9	7	8	7	6	5	10	5	7	10	8	8	9	10	9	10	10	7	6	8	7	7	7	6	9	9	5	9	6	7	10	8	9	10	7	10	7	7	6	7	9	6	6	5	6	10	9	7	7	8	8	5	10	8	5	8	9	10	8	9	5	5	8	6	9	10	8	8	7	7	9	8	10	8	7	9	10	6	5	8	8	7	5	10	9	6	9	5	8
+6	7	7	10	10	7	5	10	5	6	6	9	8	5	7	7	10	8	10	9	8	6	8	7	7	5	5	7	6	9	8	7	7	8	5	10	8	10	9	8	5	8	7	10	8	7	6	5	6	9	6	7	6	9	5	10	9	6	5	8	5	10	6	7	8	8	6	8	7	10	9	8	8	10	10	9	7	6	5	8	6	8	7	6	8	9	7	9	5	8	6	7	5	7	7	8	9	6	6	7
+8	9	8	6	10	8	8	9	7	5	7	6	9	6	7	9	10	10	8	10	8	8	5	5	9	9	7	5	7	9	8	9	6	8	10	7	5	6	5	7	9	5	6	5	5	6	9	9	10	7	5	8	8	10	6	9	5	7	10	7	6	9	8	7	7	9	7	5	8	9	10	5	8	5	7	5	7	6	8	7	10	7	6	8	6	5	7	5	5	7	10	9	10	6	6	8	9	6	6	7
+8	9	5	7	8	10	5	10	8	8	10	5	9	7	8	8	5	6	9	10	5	10	5	7	10	6	8	10	7	9	9	10	5	10	5	9	5	6	7	5	8	6	9	9	7	5	10	6	5	7	10	7	5	5	8	7	7	10	8	8	7	8	6	8	5	6	9	8	5	10	7	8	8	10	8	8	10	6	6	6	9	9	9	5	10	7	7	10	10	6	10	8	9	5	9	6	8	7	9	7
+5	6	6	9	9	6	6	6	8	10	7	9	6	6	9	6	6	7	6	10	10	10	7	7	9	7	5	5	8	8	6	7	10	8	8	6	7	6	7	10	5	7	6	5	7	10	10	9	8	9	6	10	7	9	5	6	6	7	6	10	7	9	5	10	5	9	5	10	6	7	9	10	8	6	7	7	10	8	5	9	5	10	8	10	10	7	10	7	5	6	7	10	8	8	6	9	10	9	7	9
+7	6	8	7	5	8	6	7	9	5	7	5	6	5	5	9	6	10	7	8	8	8	8	9	5	9	6	7	10	10	8	8	5	9	10	6	9	5	8	9	6	6	5	9	10	9	8	5	5	8	6	10	7	5	10	5	7	8	7	9	7	8	10	9	10	5	9	6	5	9	7	8	5	5	8	9	8	9	6	8	9	5	7	6	8	10	7	10	9	8	8	10	9	6	10	8	9	9	10	10
+10	9	6	6	6	6	7	5	9	7	5	9	5	7	5	5	7	8	5	7	8	7	9	9	6	9	6	5	6	5	5	7	8	8	8	6	9	5	8	8	10	7	9	6	9	5	5	10	9	8	7	8	6	5	6	5	9	10	7	6	6	10	5	10	8	8	7	5	10	6	5	6	10	6	10	10	9	7	6	8	10	6	5	6	9	9	6	6	8	5	6	5	9	10	5	6	8	8	5	5
+7	9	8	6	10	6	8	8	6	7	9	8	9	5	8	9	6	7	6	7	6	9	9	9	6	6	10	6	8	6	7	7	10	5	7	6	6	9	6	7	10	10	5	9	8	8	9	9	6	9	9	10	8	9	5	5	7	8	5	5	7	10	8	5	8	7	9	9	9	5	6	6	9	9	9	9	6	7	10	10	7	8	9	10	10	7	8	8	7	6	5	7	8	10	9	6	6	9	9	8
+7	5	8	8	9	7	10	9	7	6	6	5	8	6	8	7	7	10	5	7	6	10	10	6	9	7	5	10	9	5	9	10	6	6	10	8	9	10	9	8	6	9	5	7	8	10	5	9	9	10	7	6	9	8	6	9	9	6	10	8	10	5	6	8	10	8	5	6	5	5	5	6	5	7	10	10	10	7	5	8	8	8	6	6	9	9	10	6	7	10	10	8	7	7	5	6	9	6	7	5
+8	5	10	10	5	5	8	7	6	9	10	7	9	9	5	9	5	5	6	10	9	7	10	5	10	10	5	10	6	5	6	6	5	6	5	5	8	6	8	7	8	8	9	6	5	10	6	8	6	5	7	10	9	10	6	9	7	9	10	8	9	9	8	7	9	6	9	7	7	8	9	10	6	7	8	5	6	7	8	6	6	6	10	8	5	8	10	5	10	7	8	5	7	7	7	9	7	10	5	7
+8	5	10	9	7	5	5	10	10	10	7	9	10	5	5	10	10	10	8	10	10	5	5	7	10	9	6	5	6	9	5	8	10	8	7	6	10	8	6	5	10	6	9	7	6	9	10	10	5	8	10	8	6	10	7	9	10	6	5	10	9	9	10	5	8	7	8	8	7	10	5	8	9	8	6	7	7	7	6	6	7	5	5	10	10	8	9	10	10	9	10	6	10	6	6	9	5	9	6	7
+7	5	8	8	10	5	8	5	6	10	9	7	8	10	9	6	8	8	7	7	10	8	10	10	6	6	9	9	9	5	10	10	10	8	7	10	8	5	9	6	7	10	7	10	7	8	8	8	6	7	10	8	8	7	7	8	5	8	9	10	10	8	5	5	5	10	10	5	10	10	6	7	10	6	8	7	6	8	5	7	9	6	7	5	9	8	7	6	7	10	10	7	10	6	8	8	5	5	8	7
+5	8	8	5	6	10	10	7	9	9	5	6	6	7	8	7	5	7	8	7	5	8	8	7	7	6	10	7	5	6	7	10	5	6	10	10	8	6	6	9	8	6	7	9	10	10	5	7	9	10	8	7	5	6	5	7	10	8	9	6	7	10	10	6	9	7	8	6	7	9	9	8	5	6	7	10	5	7	5	10	10	10	7	6	6	5	7	10	5	5	7	5	5	10	10	9	6	8	8	5
+5	5	9	9	8	9	8	5	6	8	5	6	6	8	6	8	6	9	10	6	8	8	5	7	5	10	7	10	9	9	9	7	6	5	10	5	10	7	7	9	7	7	5	6	7	9	7	6	6	10	10	7	7	10	9	10	7	6	7	8	5	6	7	6	8	10	6	6	9	5	8	7	8	8	8	6	5	8	9	10	10	5	7	10	5	7	8	6	6	5	9	5	8	10	7	7	9	10	7	7
+7	7	7	9	9	7	8	9	8	10	5	6	5	9	9	10	7	9	9	5	6	10	5	7	7	5	9	5	6	5	7	8	9	8	6	10	8	10	9	9	8	6	9	7	10	6	7	9	6	8	8	9	9	10	8	9	8	8	6	9	7	10	8	10	8	8	8	7	6	6	9	6	6	8	9	9	10	7	6	7	8	6	7	10	10	9	6	7	9	10	6	6	8	10	10	5	10	10	7	8
+6	9	7	6	7	6	10	6	9	5	9	7	10	10	5	10	7	8	10	6	8	10	6	6	9	10	9	10	10	10	10	9	6	10	6	9	5	6	5	7	10	10	6	8	7	10	10	6	6	6	8	10	7	9	7	5	5	6	9	5	5	8	5	7	7	5	10	9	10	8	5	10	8	9	7	5	6	10	7	5	8	10	8	9	9	6	7	9	7	9	10	5	5	5	6	5	10	10	10	6
+10	10	7	7	8	5	9	5	5	5	7	7	5	8	8	9	5	6	10	10	10	8	8	9	6	10	7	5	5	8	9	8	7	9	9	10	9	10	8	9	10	7	9	7	8	7	9	9	5	9	6	7	8	7	10	8	5	8	5	5	6	8	9	6	5	8	5	7	7	8	6	6	8	6	5	5	8	7	6	6	7	9	7	9	5	10	9	9	5	10	6	10	7	9	8	10	7	10	6	10
+8	5	9	5	7	7	7	7	5	8	5	10	5	9	9	10	5	8	6	8	10	7	7	10	6	6	6	6	8	5	9	8	5	6	6	7	6	8	10	6	9	10	9	8	6	9	9	9	8	10	9	10	8	7	6	6	6	9	10	10	6	6	10	7	9	8	8	5	6	6	10	9	8	7	10	7	10	10	8	7	9	6	9	9	5	7	9	9	6	7	5	7	7	10	6	6	5	10	7	7
+8	7	7	8	10	8	8	7	7	9	10	8	7	8	5	6	8	8	7	9	9	5	7	6	7	10	5	6	6	6	7	8	10	5	10	10	7	7	10	7	5	7	9	8	10	7	7	9	5	9	10	6	6	8	5	10	6	7	5	6	6	7	8	7	10	6	10	9	10	7	8	10	5	9	7	5	8	10	6	5	6	7	10	6	5	8	7	8	10	9	10	10	9	6	5	7	6	9	7	10
+6	10	7	5	9	5	8	6	7	8	7	7	8	9	10	9	10	6	6	7	6	5	10	7	9	10	8	6	8	9	8	7	9	6	8	5	9	9	7	6	6	8	5	6	7	8	7	9	7	6	5	5	7	6	5	7	7	5	5	8	9	10	10	6	8	5	5	5	5	8	6	9	7	7	9	9	10	7	10	7	8	7	5	8	6	10	5	6	5	9	6	7	10	7	8	7	5	7	10	10
+7	8	9	6	9	10	8	10	10	5	9	8	7	9	8	7	6	5	9	9	5	10	7	10	9	8	7	5	8	10	7	5	5	6	8	9	7	10	5	5	6	10	8	10	7	10	7	8	7	5	5	9	6	10	7	7	5	9	7	10	10	9	5	7	7	5	5	8	9	6	9	6	10	10	8	9	10	5	7	10	9	9	7	8	6	8	6	8	5	10	9	8	10	7	6	5	7	6	9	5];
+
+price = [44949	33604	49678	28995	19947	33935	12262	32998	39870	38077	49335	25054	38307	15756	41993	48076	31517	47626	10589	13315	13112	23711	46188	11702	10284	44154	40515	42784	37326	35996	26995	28789	26208	46947	33129	26639	33384	34148	30493	47463	26850	13606	11729	12355	12880	26751	13117	23325	39388	40548	11804	43182	19435	15977	29697	33966	39718	10759	22174	40223	27038	25503	14481	34202	43368	22945	26089	13133	14003	18736	47319	49780	28996	26994	32374	13510	13997	33996	15897	41428	41841	47202	32488	13691	11968	46156	30501	10160	30113	47984	49617	44883	31585	12163	35484	10348	37974	28270	39383	26300];
+
+OrdCost= [4	3	7	5	7	5	6	7	5	6	7	3	7	5	3	5	6	6	5	5	6	6	8	7	8	7	8	5	7	3	7	7	6	4	5	4	5	6	7	7	3	5	6	5	7	5	8	3	3	3	4	7	7	5	6	6	7	3	4	3	6	4	5	3	7	5	5	4	3	4	6	6	4	4	6	5	5	8	8	7	6	8	6	4	6	4	8	3	8	6	4	6	7	7	3	6	4	7	6	4];
+
+TransCost = [11	2	15	8	4	15	8	14	5	11	8	15	1	10	3	8	10	6	7	6	14	1	7	6	6	9	8	11	11	8	2	15	2	6	12	14	14	14	2	8	1	7	10	8	13	10	6	15	8	14	10	12	7	11	5	13	5	10	9	6	9	3	10	9	5	9	9	13	12	7	7	11	13	4	5	6	6	5	8	5	12	13	6	13	7	14	5	3	1	2	7	14	13	8	1	6	4	10	7	4];
+
+distance = [983	878	612	738	784	339	2	411	956	75	759	543	530	213	182	817	219	701	68	671	328	427	897	267	259	12	967	111	686	863	968	597	944	85	832	625	399	161	802	232	445	498	811	763	216	130	939	526	901	841	573	168	752	618	795	117	116	614	153	970	583	646	812	998	410	619	430	65	735	34	869	56	445	562	827	460	188	151	997	759	489	654	754	645	266	403	731	788	76	533	345	924	124	249	156	803	681	191	923	155];
+
+CarbonCost = [5	4	4	3	2	2	5	2	2	1	2	5	4	5	3	3	2	5	3	5	4	4	2	2	1	2	3	5	4	5	1	3	1	1	5	3	1	4	3	4	2	4	1	4	5	1	5	1	4	1	5	4	2	5	4	5	4	1	4	3	3	3	4	2	4	5	4	3	5	2	2	4	4	5	5	4	3	5	2	4	3	5	5	4	3	3	2	3	4	5	3	1	3	4	4	1	3	4	2	4];
+
+Budget = 2000000*i;
+Ccap = 200000*i*max(distance);
+OT = 0; %OT = order time
+WIC = [3	2	3	5	1	1	3	3	1	3	5	5	4	4	5	5	3	2	3	4	1	5	1	3	3	4	5	3	3	2	3	1	2	4	5	5	3	4	4	4	3	4	1	1	4	1	1	1	2	1	2	4	1	4	3	1	2	3	3	3	2	4	1	4	1	5	5	2	3	1	1	1	3	5	1	4	4	5	4	3	2	2	1	1	1	3	5	2	1	3	5	2	1	3	4	3	3	3	1	5];
+TIC =2*WIC; %transport inventory cost
+PenaltyCost = 20000; % penalty cost per day
+alpha=0.01;
+
+Demand = [34558	20690	49288	17404	14021	37552	24939	21683	16832	34176	38297	49141	39658	39037	16900	28793	47931	33002	47568	20685	44444	38367	39313	10417	26564	10808	42949	31537	39305	43665	26649	33002	27182	27992	21307	24419	29182	33014	27545	17763	41392	41133	44730	33409	21326	39599	36589	39756	28635	27008	45014	21794	46437	46680	13962	15430	16420	48663	24429	42483	21659	40884	46818	13373	40031	44799	21334	35954	21386	15155	21540	46056	48349	25857	22688	39734	28101	31629	22311	24796	14304	34463	16341	28947	34620	43059	47212	36858	15067	38281	37623	33589	45630	35106	19116	11720	13203	14031	46353	28695];
+WarehouseCap = [1768	1721	1885	1661	1927	1944	1028	1112	2062	1437	1148	1727	2215	1261	2061	1299	1797	1610	2362	1599	1472	2309	2102	1549	1103	1449	1665	1575	2246	1745	2189	2276	1611	2472	1943	2390	2244	1803	1639	2156	2355	1815	1092	1622	2109	1516	1235	1586	1759	1805	1681	1373	1930	1708	2044	2014	1809	1641	1178	1457	1674	2037	2285	1737	2155	2167	1497	1497	1017	2388	1857	1792	1533	2353	1731	2082	2492	2463	2259	1151	2193	1132	1895	1648	1576	1124	2052	1002	2321	1809	1298	1949	2240	2304	1220	1459	1642	2244	1697	2089];
+LeadTime = [1	3	3	3	2	3	3	3	4	5	2	1	5	5	5	1	5	1	1	5	1	2	3	4	2	4	4	4	3	5	3	2	5	1	1	5	4	3	4	2	1	5	2	2	4	3	1	4	4	1	5	1	5	1	1	1	5	3	4	5	1	1	1	1	3	4	3	4	3	1	4	3	3	2	4	3	1	4	5	3	3	4	3	2	4	3	3	3	4	1	5	4	5	1	2	3	5	4	3	3];
+Deadline = max(LeadTime); %deadline for delivering items to the customer
+DelayProb = [0.187167256532745	0.138054529232574	0.0484579631350982	0.0431186493862331	0.0509015666278585	0.114757253044595	0.0108641159982443	0.0986142578681257	0.0127136165829218	0.144847728552845	0.0156653319255109	0.0799432339908829	0.122297018434243	0.0653819849791557	0.143719107598864	0.0750881180860288	0.0177425596968298	0.0202703639819740	0.167811208589501	0.168763639281162	0.0261102474594825	0.0601407055473171	0.177816963880347	0.0937828595981598	0.0122345819458710	0.0376160312438738	0.159077051843243	0.0117103193607991	0.0212297975446445	0.0896000991986968	0.0416341405679453	0.137316552426736	0.0131747610645457	0.0380724714932618	0.124510968031471	0.0626210624614467	0.0371615119259235	0.174456610869404	0.100483623645941	0.171646732601423	0.100694243379373	0.0101183794109965	0.0869848753101699	0.0188910074821488	0.182187226725215	0.0218144114248550	0.0843399696049411	0.126878584723160	0.0954037025546766	0.0174661957859180	0.108044164340509	0.0217586025845129	0.163940290546683	0.0563020501409016	0.133192462614354	0.0682451946532577	0.185939852715749	0.126873260634113	0.0141803741433357	0.141328207762399	0.0321713403576171	0.0621166808343285	0.135884498000378	0.193351192903229	0.169608799630993	0.0727285223790117	0.190853904214011	0.133635045400172	0.112990729413442	0.0902978997372333	0.0277848736349144	0.146248335885129	0.160660433503042	0.152683917715858	0.0943412223943341	0.0811751400915435	0.0915140296490602	0.198631196456105	0.151387474446650	0.167752219430774	0.176066481840124	0.111591755860164	0.104353179366426	0.105058142430791	0.123073841534095	0.160478239101579	0.188285001026697	0.0874091285254785	0.0845560623646070	0.168497516033806	0.0606806453458915	0.0125628787269990	0.134816007467646	0.166378929819552	0.179411514802663	0.115730666458611	0.0248503324587965	0.116140813232512	0.177284534729903	0.0425354112322391];
+DelayTime = [4	5	2	4	2	2	4	2	3	2	5	1	4	2	3	2	4	1	3	3	1	4	5	2	5	2	2	1	5	3	1	5	2	2	2	3	5	3	2	3	1	5	1	4	1	1	5	2	4	2	5	2	4	1	2	4	2	4	4	5	2	5	2	5	3	5	5	3	4	2	3	5	3	1	1	1	5	5	2	3	5	1	2	3	1	4	4	5	2	1	4	2	4	3	3	2	4	4	3	2];
+
+
+save data
+
+%fitness= ProcureCost*Demand + OrdCost*Demand + TransCost*distance*Demand
+%+ CarbonCost*distance*Demand + DelayPeriod*DelayCost*Demand
+
+%algorithm's parameter setting
+data=load('data.mat');
+
+popsize = 100;
+maxiter=5000/popsize;
+
+pc=0.7; %pc=probability of crossover
+ncross=round(popsize*pc); % ncross = number of crossover
+
+pm=0.05;  %pm=probability of mutation
+nmut=round(popsize*pm); % nmut = number of mutation
+
+pi=1; %pi=probability of immunization
+nimmune=round(popsize*pi); % nmut = number of immunization
+
+
+emp.s=[]; %s = solution or selected suppliers
+emp.TSP=[]; %Total selling price
+emp.TOC=[]; %Total ordering cost
+emp.TPC=[]; %TPC = total procurement cost
+emp.TTC=[]; %Total transportation cost
+emp.TCC=[]; %TCC = tatal carbon cost
+emp.TWIC=[]; %Total warehouse inventory cost
+emp.TTIC=[]; %Total transport inventory cost
+emp.TPeC=[]; %Total penalty cost for missing deadline fo delay in delivery
+emp.fit=[]; %fit = fitness
+
+pop=repmat(emp,popsize,1); %pop= population
+
+tic
+
+
+for w = 1:popsize
+  
+    pop(w).s = randi([1,j],1,j);
+    pop(w)=fitness_Supplier_Selection(pop(w),data);
+    
+end
+
+% [value,index]=max([pop.fit]);
+% gpop=pop(index); %gpop=great population= best population
+
+[~,index]=sort([pop.fit],'descend');
+
+pop=pop(index);
+best_pop = pop(1);  %best individual of the population
+worst_pop=pop(popsize); %worst individual of the population
+
+
+
+for iter=1:maxiter
+    
+    %Genetic algorithm
+    
+    crosspop=repmat(emp,ncross,1);
+    
+    for n=1:2:ncross
+        random_sample = randperm(popsize,3); % selection
+        
+        fitness_matrix_of_random_sample=[pop(random_sample(1)).fit; pop(random_sample(2)).fit; pop(random_sample(3)).fit];
+        
+        [~,I]=mink(fitness_matrix_of_random_sample, 2); % I is an index that returns the two most minimum value from fitness_matrix
+        
+        if ismember(I,[1 2])
+            I=[random_sample(1); random_sample(2)];
+        end
+        
+        if ismember(I,[2 3])
+            I=[random_sample(2); random_sample(3)];
+        end
+        
+        if ismember(I,[3 1])
+            I=[random_sample(3); random_sample(1)];
+        end
+        
+        
+        p1=pop(I(1)).s; %p1= parent 1
+        p2=pop(I(2)).s; %p2= parent 2
+        
+        j=randi([1 i-1]);
+        
+        o1=[p1(1:j) p2(j+1:end)]; % o1 = child 1
+        o2=[p2(1:j) p1(j+1:end)]; % o1 = child 1
+        
+        crosspop(n).s=o1;
+        crosspop(n)=fitness_Supplier_Selection(crosspop(n),data);
+        
+        
+        if rand<pm
+            mutpop=repmat(emp,1,1);
+            s=crosspop(n).s;
+            mutpop(1)=crosspop(n);
+            
+            j1=randi([1 i-1]);
+            j2=randi([j1+1 i]);
+            
+            nj1=s(j1);
+            nj2=s(j2);
+            
+            s(j1)=nj2;
+            s(j2)=nj1;
+            
+            mutpop(1).s=s;
+            mutpop(1)=fitness_Supplier_Selection(mutpop(1),data);
+            
+           
+            %update population
+            if mutpop.fit < pop(popsize).fit
+                pop(popsize)=mutpop;
+            end
+        end
+        
+        % update population
+        
+        if crosspop(n).fit < pop(popsize).fit
+            pop(popsize)=crosspop(n);
+        end
+        
+        
+        crosspop(n+1).s=o2;
+        crosspop(n+1)=fitness_Supplier_Selection(crosspop(n+1),data);
+                
+        
+        if rand<pm
+            s=crosspop(n+1).s;
+            mutpop(1)=crosspop(n+1);
+            
+            j1=randi([1 i-1]);
+            j2=randi([j1+1 i]);
+            
+            nj1=s(j1);
+            nj2=s(j2);
+            
+            s(j1)=nj2;
+            s(j2)=nj1;
+            
+            mutpop(1).s=s;
+            mutpop(1)=fitness_Supplier_Selection(mutpop(1),data);
+                        
+        end
+        
+        
+        
+        % update population
+        if crosspop(n+1).fit < pop(popsize).fit
+            pop(popsize)=crosspop(n+1);
+        end
+        
+       % Immune Algorithm
+        for w=1:popsize
+            
+            if rand <pi
+                s=pop(w).s;
+                immunepop=repmat(emp,1,1);
+                
+                RandomNo = sort(randi([2,i-1],1,2));
+                immune_s = [s(1:RandomNo(1)-1) fliplr(s(RandomNo(1):RandomNo(2))) s(RandomNo(2)+1:i)];
+                immunepop(1).s = immune_s;
+                immunepop(1)=fitness_Supplier_Selection(immunepop(1),data);
+                                
+                if immunepop(1).fit < pop(popsize).fit
+                    pop(popsize) = immunepop(1);
+                end
+                
+            end
+            
+        end
+        
+    end
+end
+
+[~,index]=sort([pop.fit],'descend');
+pop=pop(index);
+best_pop = pop(1)  %best individual of the population
+
+toc
+
+
